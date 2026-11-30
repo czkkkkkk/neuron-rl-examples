@@ -14,9 +14,9 @@ echo "deb [signed-by=/usr/share/keyrings/aws-neuron.gpg] https://apt.repos.neuro
     > /etc/apt/sources.list.d/neuron.list
 apt-get update
 apt-get install -y --no-install-recommends \
-    aws-neuronx-runtime-lib=2.35.30.0-d2725ccb8 \
-    aws-neuronx-collectives=2.35.43.0-354ad3064 \
-    aws-neuronx-tools=2.33.38.0-f874d5618
+    aws-neuronx-runtime-lib=2.36.8.0-bc66b3e06 \
+    aws-neuronx-collectives=2.36.0.0-b015ace79 \
+    aws-neuronx-tools=2.34.29.0-c71b80fa5
 
 build_dir=$(mktemp -d)
 trap 'rm -rf "$build_dir"' EXIT
