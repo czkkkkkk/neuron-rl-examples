@@ -12,6 +12,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.14 /uv /uvx /usr/local/bin/
 ENV UV_PYTHON_INSTALL_DIR=/opt/verl/python \
     UV_LINK_MODE=copy \
     VIRTUAL_ENV=/opt/verl/venv \
+    VERL_NEURON_ROLLOUT_PYTHON=/opt/verl/rollout/bin/python \
     VERL_NEURON_PYTHON=/opt/verl/venv/bin/python \
     PLUGIN_DIR=/opt/verl/sources/verl-hardware-plugin \
     PATH=/opt/verl/venv/bin:/opt/aws/neuron/bin:/opt/amazon/efa/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
@@ -41,7 +42,7 @@ printf 'verl-hardware-plugin %s\ntorchtitan-neuron %s\nvllm-neuron %s\n' \
     "$PLUGIN_REVISION" "$TORCHTITAN_REVISION" "$VLLM_NEURON_REVISION" > /opt/verl/source-revisions.txt
 BASH
 
-COPY docker/requirements.lock docker/install-python.sh /opt/verl/build/
+COPY docker/requirements.lock docker/install-python.sh docker/check_sdk.py /opt/verl/build/
 RUN --mount=type=cache,target=/root/.cache/uv \
     bash /opt/verl/build/install-python.sh \
     && chown -R ubuntu:ubuntu /opt/verl
