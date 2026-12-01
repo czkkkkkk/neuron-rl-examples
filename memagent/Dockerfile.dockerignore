@@ -1,0 +1,8 @@
+**
+!memagent/install.sh
+!memagent/prepare.sh
+!memagent/dataset.py
+!memagent/check_sdk.py
+!memagent/run_grpo.sh
+!memagent/task_config.yaml
+!memagent/config/*.yaml
