@@ -1,0 +1,13 @@
+diff --git a/verl/trainer/ppo/v1/trainer_base.py b/verl/trainer/ppo/v1/trainer_base.py
+--- a/verl/trainer/ppo/v1/trainer_base.py
++++ b/verl/trainer/ppo/v1/trainer_base.py
+@@ -538,7 +538,8 @@
+         )
+         sample_batch_size = train_batch_size // self.parameter_sync_step
+
+-        prepare_metrics = self.prepare_step()
++        with marked_timer("rollout_dispatch", timing_raw):
++            prepare_metrics = self.prepare_step()
+
+         metrics_aggregator = MetricsAggregator()
+         if prepare_metrics:
