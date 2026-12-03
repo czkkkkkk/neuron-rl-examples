@@ -1,0 +1,168 @@
+defaults:
+  - ppo_trainer
+  - override model_engine: torchtitan
+  - _self_
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+data:
+  train_files: ${oc.env:DATA_DIR}/hotpotqa_train_32k.parquet
+  val_files: ${oc.env:DATA_DIR}/hotpotqa_dev.parquet
+  custom_cls:
+    path: /opt/verl/examples/memagent/dataset.py
+    name: HotpotQAMemAgentDataset
+  # train_batch_size == parameter_sync_step * ppo_mini_batch_size
+  train_batch_size: 16
+  # rollout.max_model_len = max_prompt_length + max_response_length && max_model_len % 512
+  max_prompt_length: 6144
+  max_response_length: 2048
+  filter_overlong_prompts: true
+  truncation: center
+  return_raw_chat: true
+  shuffle: false
+  dataloader_num_workers: 0
+  apply_chat_template_kwargs:
+    enable_thinking: false
+
+algorithm:
+  adv_estimator: grpo
+  use_kl_in_reward: false
+  norm_adv_by_std_in_grpo: false
+  rollout_correction:
+    bypass_mode: false
+
+actor_rollout_ref:
+  hybrid_engine: false
+  model:
+    path: ${oc.env:MODEL_DIR}
+    use_remove_padding: false
+    use_fused_kernels: false
+  actor:
+    ppo_mini_batch_size: 16
+    ppo_micro_batch_size_per_gpu: 1
+    use_dynamic_bsz: false
+    use_kl_loss: true
+    kl_loss_coef: 0.001
+    clip_ratio_low: 0.2
+    clip_ratio_high: 0.2
+    loss_agg_mode: token-mean
+    entropy_coeff: 0
+    optim:
+      lr: 1.0e-6
+      lr_warmup_steps: 20
+    torchtitan: &neuron_engine
+      _target_: verl_hardware_plugin.accelerators.neuron.engines.config.NeuronTorchtitanEngineConfig
+      attn_type: sdpa
+      spmd_backend: default
+      dtype: bfloat16
+      use_remove_padding: false
+      activation_checkpoint: full
+      use_torch_compile: true
+      max_seq_len: 8192
+      tensor_parallel_size: 4
+      data_parallel_size: 8
+      data_parallel_replicate_size: 1
+      data_parallel_shard_size: 8
+      # Reducing log-prob head from whole frame * vocab to chunk * vocab/tp
+      log_prob_chunk_size: 1024
+      # Pad a micro-batch to the narrowest power-of-two rung that holds its longest row
+      seq_buckets: auto
+      param_offload: false
+      optimizer_offload: false
+  ref:
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    torchtitan:
+      <<: *neuron_engine
+      forward_only: true
+  rollout:
+    name: vllm
+    nnodes: 1
+    n_gpus_per_node: 32
+    tensor_model_parallel_size: 8
+    dtype: bfloat16
+    load_format: auto
+    n: 8
+    temperature: 1.0
+    # Dense Qwen3 returns logits and samples on the host, so no candidate cap applies
+    top_k: -1
+    top_p: 1.0
+    prompt_length: 6144
+    response_length: 2048
+    max_model_len: 8192
+    max_num_batched_tokens: 8192
+    max_num_seqs: 8
+    calculate_log_probs: false
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    enable_sleep_mode: false
+    free_cache_engine: false
+    enable_prefix_caching: false
+    enable_chunked_prefill: false
+    engine_kwargs:
+      vllm:
+        additional_config:
+          neuron_config:
+            # One ladder serves prefill and decode: a decode step's live rows carry one query token
+            # each and select on the same rungs, which is why the low rungs are worth their graphs.
+            num_batched_tokens_buckets: [128, 256, 512, 1024, 2048, 4096, 8192]
+            num_seqs_buckets: [1, 2, 4, 8]
+    multi_turn:
+      enable: true
+      max_parallel_calls: 1
+    agent:
+      num_workers: 1
+      agent_loop_manager_class: uni_agent.framework.entry.AgentFrameworkRolloutAdapter
+    custom:
+      agent_framework:
+        gateway_count: 1
+        log_dir: ${oc.env:RUN_DIR}/agent_logs
+        mask_unfinished_episode: false
+        agent_runners:
+          task:
+            runner_fqn: uni_agent.framework.task_runner.run_task
+            dispatch_mode: ray_task
+            max_concurrent_sessions: 128
+            trajectory_selection: all
+            runner_kwargs:
+              task_config_path: /opt/verl/examples/memagent/task_config.yaml
+              model_name: Qwen3-8B
+              report_reward: true
+    checkpoint_engine:
+      backend: neuron_nixl
+      custom_backend_module: verl_hardware_plugin.accelerators.neuron.weight_sync.checkpoint_engine
+      update_weights_bucket_megabytes: 512
+      engine_kwargs:
+        neuron_nixl:
+          timeout_s: 7200
+
+reward:
+  num_workers: 1
+  # The episode reward is uni-agent's, computed by the runner that produced the trajectory.
+  custom_reward_function:
+    path: pkg://uni_agent.framework.task_runner
+    name: score_from_runner_result
+
+trainer:
+  device: neuron
+  use_v1: true
+  nnodes: 1
+  n_gpus_per_node: 32
+  total_epochs: 1
+  total_training_steps: 100
+  project_name: neuron_hotpotqa
+  experiment_name: qwen3_8b_memagent
+  logger: [console]
+  # test_freq with val_before_train gives the step-0 point, so a reward curve has its initial value.
+  val_before_train: true
+  test_freq: 10
+  save_freq: -1 
+  max_actor_ckpt_to_keep: 1
+  resume_mode: disable
+  v1:
+    trainer_mode: separate_async
+    separate_async:
+      parameter_sync_step: 1
+      num_warmup_batches: 1

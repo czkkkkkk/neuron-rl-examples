@@ -7,3 +7,6 @@ __pycache__/
 
 # Local Qwen3.8 checkpoint, dataset, compile caches and training runs
 /qwen38-work/
+
+# Local MemAgent checkpoint, dataset, compile caches and training runs
+/memagent-work/
