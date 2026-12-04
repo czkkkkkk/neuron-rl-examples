@@ -15,11 +15,6 @@ if [[ ! -s "$MODEL_DIR/model.safetensors.index.json" || ! -s "$DATA_DIR/train.pa
     exit 1
 fi
 : "${RUN_DIR:?Launch this script through benchamrks/rl/run.sh}"
-recipe=$(cd "$(dirname "$0")" && pwd)
-packages=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
-if ! git -C "$packages" apply --reverse --check "$recipe/rollout-dispatch.patch" 2>/dev/null; then
-    git -C "$packages" apply "$recipe/rollout-dispatch.patch"
-fi
 
 export CONFIG_PATH=/workspace/gsm8k/config CONFIG_NAME=neuron_gsm8k
 export HF_HUB_OFFLINE=1 RAY_USAGE_STATS_ENABLED=0 OMP_NUM_THREADS=2

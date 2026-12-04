@@ -13,15 +13,26 @@ def read_steps(path):
                 continue
             metrics = dict(re.findall(r"([\w/]+):([0-9.eE+-]+)", line))
             step = int(metrics["training/global_step"])
+            training = float(metrics["timing_s/old_log_prob"]) + float(metrics["timing_s/update_actor"])
+            weight_sync = float(metrics["timing_s/update_weights"])
+            total = float(metrics["timing_s/step"])
+            if "timing_s/rollout_dispatch" in metrics:
+                rollout = float(metrics["timing_s/rollout_dispatch"]) + float(metrics["timing_s/gen"])
+                rollout_method = "dispatch_plus_gen"
+            else:
+                # The built-in gen timer starts after dispatch. The residual includes both.
+                rollout = total - training - weight_sync - float(metrics["timing_s/adv"])
+                rollout_method = "step_residual"
             rows.append({
                 "step": step,
                 "phase": "warmup" if step == 1 else "measured",
-                "rollout_s": float(metrics["timing_s/rollout_dispatch"]) + float(metrics["timing_s/gen"]),
-                "training_s": float(metrics["timing_s/old_log_prob"]) + float(metrics["timing_s/update_actor"]),
-                "weight_sync_s": float(metrics["timing_s/update_weights"]),
-                "total_s": float(metrics["timing_s/step"]),
+                "rollout_s": rollout,
+                "training_s": training,
+                "weight_sync_s": weight_sync,
+                "total_s": total,
                 "mean_prompt_tokens": float(metrics["prompt_length/mean"]),
                 "mean_response_tokens": float(metrics["response_length/mean"]),
+                "rollout_method": rollout_method,
             })
     steps = [row["step"] for row in rows]
     if steps != [1, 2, 3, 4]:
