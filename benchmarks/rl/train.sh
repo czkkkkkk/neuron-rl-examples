@@ -11,10 +11,10 @@ if [[ ${1:-} == --prepare ]]; then
     exit 0
 fi
 if [[ ! -s "$MODEL_DIR/model.safetensors.index.json" || ! -s "$DATA_DIR/train.parquet" || ! -s "$DATA_DIR/test.parquet" ]]; then
-    echo 'Prepare the model and data first with benchamrks/rl/run.sh --prepare.' >&2
+    echo 'Prepare the model and data first with benchmarks/rl/run.sh --prepare.' >&2
     exit 1
 fi
-: "${RUN_DIR:?Launch this script through benchamrks/rl/run.sh}"
+: "${RUN_DIR:?Launch this script through benchmarks/rl/run.sh}"
 
 export CONFIG_PATH=/workspace/gsm8k/config CONFIG_NAME=neuron_gsm8k
 export HF_HUB_OFFLINE=1 RAY_USAGE_STATS_ENABLED=0 OMP_NUM_THREADS=2
