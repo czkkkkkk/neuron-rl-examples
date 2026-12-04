@@ -44,7 +44,7 @@ export VERL_DEV_NEURON_DEVICE_COUNT=16
 export VERL_DEV_CONTAINER=${VERL_DEV_CONTAINER:-${VERL_DEV_IMAGE//[!a-zA-Z0-9_.-]/-}-rl-gsm8k-direct}
 
 dev=(bash "$root/docker/dev.sh")
-train=/workspace/benchamrks/rl/train.sh
+train=/workspace/benchmarks/rl/train.sh
 if [[ ${1:-} == --prepare ]]; then
     exec "${dev[@]}" bash "$train" --prepare
 fi

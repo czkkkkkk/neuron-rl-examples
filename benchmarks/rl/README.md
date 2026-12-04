@@ -16,8 +16,8 @@ docker build --platform linux/amd64 --build-arg BASE_IMAGE="$BASE_IMAGE" -t "$VE
 Prepare the model and dataset once, then launch training.
 
 ```bash
-benchamrks/rl/run.sh --prepare
-benchamrks/rl/run.sh
+benchmarks/rl/run.sh --prepare
+benchmarks/rl/run.sh
 ```
 
 If `.docker-data/data/` already contains `Qwen3-8B/` and `gsm8k/{train,test}.parquet`, run just the second command. Set `VERL_DEV_STORAGE` to use another storage directory. On first use the launcher fetches pinned revisions of the hardware plugin, TorchTitan-Neuron, and vLLM-Neuron.
