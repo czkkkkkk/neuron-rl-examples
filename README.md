@@ -44,6 +44,7 @@ Qwen3-8B and Qwen3.8-27B, each with context parallelism disabled and enabled
 | --- | --- | --- | --- |
 | [GSM8K](gsm8k/README.md) | Qwen3-0.6B | GRPO | Math reasoning with generation, rule-based rewards, training, and actor-to-rollout weight synchronization |
 | [Qwen3.8-27B on SDK 2.34.0](qwen3_8/README.md) | Qwen3.8-27B text | GRPO | Three training steps with a full 27B actor and four V2 rollout replicas on one Trn2 |
+| [GPU baseline: GSM8K at 4k](gpu_baseline/README.md) | Qwen3-8B, Qwen3.8-27B | GRPO | CUDA reference (8×H100) for the Trainium recipes: 50 steps at 4,096 tokens with thinking on and off, held-out evaluation |
 | [MemAgent on HotpotQA](memagent/README.md) | Qwen3-8B | GRPO | Multi-turn agentic RL through uni-agent: chunked long-context reading with a carried memory on a fixed compiled frame |
 
 The GSM8K guide includes a two-step smoke run to verify the environment and
@@ -57,3 +58,5 @@ The standalone text-training benchmark compares TP, CP and DP sharding on 64 log
   editable development launcher, and container documentation.
 - [gsm8k/](gsm8k/README.md): the GSM8K example, including its configuration,
   preprocessing, and validation results.
+- [gpu_baseline/](gpu_baseline/README.md): the CUDA reference image, launchers and
+  evaluation for Qwen3-8B and Qwen3.8-27B GSM8K GRPO at 4k.

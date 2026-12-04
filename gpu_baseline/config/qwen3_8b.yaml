@@ -1,0 +1,17 @@
+# Qwen3-8B on one 8xH100 node: TorchTitan actor TP4 on 4 GPUs, 4 x TP1 vLLM replicas on the other 4.
+defaults:
+  - ppo_trainer
+  - gsm8k_4k_base
+  - _self_
+  - override model_engine: torchtitan
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+actor_rollout_ref:
+  rollout:
+    n_gpus_per_node: 4
+
+trainer:
+  n_gpus_per_node: 4
