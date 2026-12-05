@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# GPU baseline for the 4k GSM8K GRPO recipe (Qwen3-8B and Qwen3.8-27B): verl 0.9.1 with a TorchTitan actor and vLLM
-# rollout on CUDA. Build from the repository root: docker build -f gpu_baseline/Dockerfile -t <tag> .
+# GPU baseline image shared by the Qwen3-8B and Qwen3.8-27B recipes: verl 0.9.1 with a TorchTitan actor and vLLM
+# rollout on CUDA. Build from the repository root: docker build -f gpu_baseline/common/Dockerfile -t <tag> .
 FROM vllm/vllm-openai@sha256:c2914767605584b6d8f45686b82de173ecc99e781897aa3d0a66dacd72c51ae1
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN uv pip install --system --python python3 \
@@ -18,8 +18,10 @@ RUN mkdir -p /opt/titan /opt/qwen && \
 ENV PYTHONPATH=/opt/gpu_baseline:/opt/qwen:/opt/titan
 WORKDIR /opt/gpu_baseline
 COPY gsm8k/prepare_gsm8k.py /opt/verl/examples/gsm8k/prepare_gsm8k.py
-COPY gpu_baseline/*.py gpu_baseline/*.sh ./
-COPY gpu_baseline/config/ config/
+COPY gpu_baseline/common/*.py gpu_baseline/common/*.sh gpu_baseline/qwen38_27b/ray_entry.sh ./
+COPY gpu_baseline/common/gsm8k_4k_base.yaml config/gsm8k_4k_base.yaml
+COPY gpu_baseline/qwen3_8b/config/gsm8k_4k.yaml config/qwen3_8b.yaml
+COPY gpu_baseline/qwen38_27b/config/gsm8k_4k.yaml config/qwen38_27b.yaml
 RUN python3 install_adapter.py && python3 check.py
 ENTRYPOINT []
 CMD ["python3", "check.py"]

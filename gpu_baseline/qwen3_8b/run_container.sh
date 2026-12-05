@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Qwen3-8B GPU baseline on one 8-GPU node: THINK=0|1 [STEPS=50] bash gpu_baseline/run_container.sh [overrides]
+# Qwen3-8B GPU baseline on one 8-GPU node: THINK=0|1 [STEPS=50] bash gpu_baseline/qwen3_8b/run_container.sh [overrides]
 set -euo pipefail
 : "${GPU_BASELINE_IMAGE:?Set GPU_BASELINE_IMAGE to the built GPU baseline image}"
 : "${WORK_PATH:?Set WORK_PATH to the directory with models/, gsm8k_4k/ and room for runs}"
