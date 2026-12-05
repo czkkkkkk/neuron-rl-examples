@@ -1,8 +1,8 @@
 #!/bin/bash
 # Qwen3.8-27B GPU baseline on two 8-GPU nodes (actor TP4 x FSDP2 on one, 8 x TP1 vLLM on the other) in one Ray
 # cluster; the first node is the Ray head and runs the verl driver. Needs Docker with the NVIDIA toolkit on both.
-#   GPU_BASELINE_IMAGE=... WORK_PATH=... GPU_BASELINE_DIR=$PWD/gpu_baseline \
-#     sbatch -N2 -o <log> --export=ALL,THINK=0|1,STEPS=50 gpu_baseline/run_2node.sbatch [hydra overrides]
+#   GPU_BASELINE_IMAGE=... WORK_PATH=... GPU_BASELINE_DIR=$PWD/gpu_baseline/qwen38_27b \
+#     sbatch -N2 -o <log> --export=ALL,THINK=0|1,STEPS=50 gpu_baseline/qwen38_27b/run_2node.sbatch [hydra overrides]
 # Optional: IMAGE_TAR (docker load if the image is missing), LOCAL_MODEL_ROOT (node-local model copy).
 #SBATCH -J gsm8k-4k-gpu2
 #SBATCH -N 2
@@ -10,7 +10,7 @@
 #SBATCH --exclusive
 #SBATCH -t 24:00:00
 set -euo pipefail
-: "${GPU_BASELINE_IMAGE:?}" "${WORK_PATH:?}" "${GPU_BASELINE_DIR:?Set to the gpu_baseline directory (sbatch runs a copy)}"
+: "${GPU_BASELINE_IMAGE:?}" "${WORK_PATH:?}" "${GPU_BASELINE_DIR:?Set to the gpu_baseline/qwen38_27b directory (sbatch runs a copy)}"
 here=$GPU_BASELINE_DIR; export DATA_PATH=$WORK_PATH/gsm8k_4k; model=$WORK_PATH/models/Qwen3.8-27B
 out=$WORK_PATH/runs/gpu-27b-think${THINK:-0}-$SLURM_JOB_ID; mkdir -p "$out"; mkdir -m 700 "$out/ray"
 mapfile -t nodes < <(scontrol show hostnames "$SLURM_JOB_NODELIST")

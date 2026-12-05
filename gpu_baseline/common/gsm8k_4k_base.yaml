@@ -1,7 +1,7 @@
 # GPU baseline for GSM8K GRPO at 4k (prompt 512 + response 3584): 16 prompts x 4 responses, T=1, top_k=256
 # (the candidate cap of the Trainium device sampler, so both backends sample the same way), AdamW lr 1e-6
 # decaying linearly to 0 over the run (TorchTitan's schedule with steps = total_training_steps), no KL, fixed
-# data order. Model-specific layouts are in qwen3_8b.yaml and qwen38_27b.yaml.
+# data order. Model-specific layouts are in ../qwen3_8b/config and ../qwen38_27b/config.
 data:
   train_files: ${oc.env:DATA_DIR}/train.parquet
   val_files: ${oc.env:DATA_DIR}/test.parquet
