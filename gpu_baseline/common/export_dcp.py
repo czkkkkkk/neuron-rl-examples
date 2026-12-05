@@ -107,6 +107,8 @@ def main():
                 else:
                     result[name] = orig
             save_file(result, str(tmp / shard), metadata=f.metadata())
+        # safetensors writes owner-only files; evaluation containers may run as another user.
+        (tmp / shard).chmod(0o644)
         digests[shard] = sha(tmp / shard)
         print("exported", shard, "changed", sum(stats.values()), flush=True)
     assert not learned and sum(stats.values()) > 0
