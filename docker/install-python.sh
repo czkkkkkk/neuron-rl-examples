@@ -24,16 +24,3 @@ shared_python = Path(sysconfig.get_config_var("LIBDIR")) / sysconfig.get_config_
 for name in {shared_python.name, sysconfig.get_config_var("INSTSONAME")} - {None}:
     (prefix / "lib" / name).symlink_to(shared_python)
 PY
-# vLLM 0.32 requires newer Transformers than the verl 0.9.1 actor.
-# Seed the second environment from the same locked packages, then update only its serving dependencies.
-cp -a /opt/verl/venv /opt/verl/rollout
-"$VERL_NEURON_PYTHON" - <<'PYTHON'
-from pathlib import Path
-for path in Path("/opt/verl/rollout/bin").iterdir():
-    if path.is_file() and not path.is_symlink():
-        with path.open("rb") as f:
-            if f.read(17) == b"#!/opt/verl/venv/":
-                path.write_bytes(path.read_bytes().replace(b"#!/opt/verl/venv/", b"#!/opt/verl/rollout/", 1))
-PYTHON
-uv pip install --python "$VERL_NEURON_ROLLOUT_PYTHON" --no-deps --default-index https://pypi.org/simple \
-    vllm==0.32.0 transformers==5.17.0 tokenizers==0.23.3 xgrammar==0.2.8 flashinfer-python==0.7.0.post1
