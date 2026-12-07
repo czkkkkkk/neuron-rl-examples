@@ -56,7 +56,7 @@ print(f"Checked shared libraries for {checked} Neuron compiler binaries.")
 PY
 
 # Immutable public source snapshots.
-ARG PLUGIN_REVISION=a516a19df87d7a52a3566a4fdd067fa4ba790034
+ARG PLUGIN_REVISION=7b2642087eb7a7e4f246d0ac007596508db094c8
 ARG TORCHTITAN_REVISION=98afedf244786dbf8696ae47d7c0fe4ab37f1edf
 ARG VLLM_NEURON_REVISION=3337166f7eedc3be0e6b004abc5955719200147c
 RUN <<'BASH'
@@ -67,7 +67,7 @@ fetch_source() {
     curl --fail --location --retry 3 "https://codeload.github.com/$repository/tar.gz/$revision" \
         | tar -xz --strip-components=1 -C "$destination"
 }
-fetch_source czkkkkkk/upstream-to-verl-hardware-plugin "$PLUGIN_REVISION" "$PLUGIN_DIR"
+fetch_source amazon-contributing/upstream-to-verl-hardware-plugin "$PLUGIN_REVISION" "$PLUGIN_DIR"
 fetch_source czkkkkkk/torchtitan-neuron "$TORCHTITAN_REVISION" /opt/verl/sources/torchtitan-neuron
 fetch_source czkkkkkk/vllm-neuron "$VLLM_NEURON_REVISION" /opt/verl/sources/vllm-neuron
 printf 'verl-hardware-plugin %s\ntorchtitan-neuron %s\nvllm-neuron %s\n' \

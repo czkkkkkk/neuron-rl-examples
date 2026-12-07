@@ -59,19 +59,19 @@ continue to step 3. Otherwise, create them from the repository root.
 **Host, for new clones:**
 
 ```bash
-git clone https://github.com/czkkkkkk/upstream-to-verl-hardware-plugin.git ../upstream-to-verl-hardware-plugin
+git clone https://github.com/amazon-contributing/upstream-to-verl-hardware-plugin.git ../upstream-to-verl-hardware-plugin
 git clone https://github.com/czkkkkkk/torchtitan-neuron.git ../torchtitan-neuron
 git clone https://github.com/czkkkkkk/vllm-neuron.git ../vllm-neuron
 
 # Source revisions used by the SDK 2.34 image:
-git -C ../upstream-to-verl-hardware-plugin checkout a516a19df87d7a52a3566a4fdd067fa4ba790034
+git -C ../upstream-to-verl-hardware-plugin checkout 7b2642087eb7a7e4f246d0ac007596508db094c8
 git -C ../torchtitan-neuron checkout 98afedf244786dbf8696ae47d7c0fe4ab37f1edf
 git -C ../vllm-neuron checkout 3337166f7eedc3be0e6b004abc5955719200147c
 ```
 
-The two Neuron backend clones come from the `czkkkkkk` forks. The pinned commits
-above match the baked source snapshots; create development branches from them
-when needed. The launcher never checks out commits or changes branches.
+The image pins commits from the hardware plugin’s `neuron-staging` branch and
+the two Neuron backends’ `staging-2.34` branches. The launcher mounts whichever
+commits you check out locally.
 
 The launcher supports ordinary clones and linked worktrees. For a different
 directory layout, set the source directory variables

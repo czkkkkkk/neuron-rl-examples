@@ -1,6 +1,6 @@
 # Qwen3-8B GSM8K on Trainium2
 
-Run from the repository root on an idle `trn2.48xlarge` with Docker, Git, Python 3, Neuron driver `2.31.7.0`, and EFA. The recipe uses `docker/dev.sh` to give TorchTitan 32 logical NeuronCores (TP 4 × FSDP 8) and vLLM-Neuron 32 logical NeuronCores (four TP 8 replicas). NIXL transfers weights directly between their device buffers over EFA. [Host setup](../../docker/README.md#1-check-the-host-and-enter-the-repository)
+Run from the repository root on an idle `trn2.48xlarge` with Docker, Git, Python 3, Neuron driver `2.32.6.0`, and EFA. The recipe uses `docker/dev.sh` to give TorchTitan 32 logical NeuronCores (TP 4 × FSDP 8) and vLLM-Neuron 32 logical NeuronCores (four TP 8 replicas). NIXL transfers weights directly between their device buffers over EFA. [Host setup](../../docker/README.md#1-check-the-host-and-enter-the-repository)
 
 ## Run
 
