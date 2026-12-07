@@ -24,6 +24,8 @@ If `.docker-data/data/` already contains `Qwen3-8B/` and `gsm8k/{train,test}.par
 
 For SDK 2.34 verification, run these jobs in sequence. Both layouts reserve 32 actor cores and four TP8 rollout replicas. CP2 uses four data shards. Verification requests the processed log probability of each sampled token, records the responses, and saves the step-four actor checkpoint.
 
+CP1 is the default for dense Qwen3-8B. Treat CP2 as experimental for this model. It completed the four-step GRPO recipe, but two parameter gradients exceeded the CP1 comparison tolerances when replaying the same GSM8K trajectories.
+
 ```bash
 CONTEXT_PARALLEL_SIZE=1 benchmarks/rl/run.sh --verify
 CONTEXT_PARALLEL_SIZE=2 benchmarks/rl/run.sh --verify
