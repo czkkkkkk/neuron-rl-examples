@@ -1,4 +1,4 @@
-ARG BASE_IMAGE=neuron-rl-base:2.33
+ARG BASE_IMAGE=neuron-rl-base:2.34
 FROM ${BASE_IMAGE}
 
 WORKDIR /workspace/gsm8k

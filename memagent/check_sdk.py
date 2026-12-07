@@ -1,26 +1,11 @@
-"""Verify the components used by the public Neuron 2.33.1 PyTorch 2.13 MemAgent recipe."""
+"""Verify the components used by the public Neuron 2.34.0 PyTorch 2.13 MemAgent recipe."""
 
 import argparse
+import subprocess
+import sys
 from importlib.metadata import version
 from pathlib import Path
-from subprocess import check_output
 
-WHEELS = {
-    "torch": "2.13.0+cpu",
-    "libtorch-neuronx-lite": "2.13.0.1.0.4089+71ce3449",
-    "neuronx-cc": "2.28.7631.0+8f7b0cf5",
-    "nki": "0.7.0+37713544100.gfede04bb",
-    "torch-neuronx": "2.13.3.0.283+dc70ffa",
-    "torchtitan-neuron": "0.2.2+neuron.1",
-    "vllm": "0.29.0",
-    "vllm-neuron": "0.29.0.1.2.0",
-}
-APPLICATION = {"transformers": "5.10.4", "verl": "0.9.1", "uni-agent": "0.1.1"}
-DEBS = {
-    "aws-neuronx-runtime-lib": "2.35.33.0-d2725ccb8",
-    "aws-neuronx-collectives": "2.35.49.0-354ad3064",
-    "aws-neuronx-tools": "2.33.38.0-f874d5618",
-}
 # uni-agent consumes verl in process: its gateway calls LLMServerClient.generate(prompt_ids=...),
 # which the Neuron rollout replica implements. It declares no dependencies, so its release version
 # says nothing about the verl it got; check the symbols across the seam instead.
@@ -88,30 +73,12 @@ if __name__ == "__main__":
         help="check the loaded driver and execute a Neuron op instead of resolving imports",
     )
     args = parser.parse_args()
-    for name, expected in WHEELS.items():
-        require(name, version(name), expected)
-    for name, expected in APPLICATION.items():
-        require(name, version(name), expected)
-    for name, expected in DEBS.items():
-        require(
-            name,
-            check_output(["dpkg-query", "-W", "-f=${Version}", name], text=True),
-            expected,
-        )
-
+    shared_check = [sys.executable, "/opt/verl/build/check_sdk.py", "both"]
+    if args.hardware:
+        shared_check.append("--hardware")
+    subprocess.run(shared_check, check=True)
+    require("uni-agent", version("uni-agent"), "0.1.1")
     if not args.hardware:
         require_symbols(VERL_SEAM)
         require_symbols(UNI_AGENT_SEAM)
         require_task_config(Path(__file__).with_name("task_config.yaml"))
-    else:
-        require(
-            "neuron driver",
-            Path("/sys/module/neuron/version").read_text().strip(),
-            "2.31.8.0",
-        )
-        import torch
-        import torch_neuronx  # noqa: F401
-
-        actual = (torch.tensor([1.0, 2.0], device="neuron") + 1).cpu()
-        torch.testing.assert_close(actual, torch.tensor([2.0, 3.0]))
-        print("Neuron tensor addition passed")
