@@ -25,7 +25,8 @@ dp=$((8 / cp_size))
 verification=()
 if [[ ${1:-} == --verify ]]; then
     shift
-    verification=(data.shuffle=false trainer.save_freq=4 "trainer.rollout_data_dir=$RUN_DIR/rollouts"
+    export RAY_DEDUP_LOGS=0 VERL_LOGGING_LEVEL=INFO
+    verification=(data.shuffle=false data.seed=271828 trainer.save_freq=4 "trainer.rollout_data_dir=$RUN_DIR/rollouts"
         actor_rollout_ref.rollout.calculate_log_probs=true
         ++actor_rollout_ref.rollout.engine_kwargs.vllm.logprobs_mode=processed_logprobs)
 fi

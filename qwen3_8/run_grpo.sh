@@ -21,7 +21,7 @@ verification=()
 if [[ ${1:-} == --verify ]]; then
     shift
     : "${RUN_DIR:?Set RUN_DIR for verification artifacts}"
-    verification=(data.shuffle=false trainer.save_freq=3 "trainer.rollout_data_dir=$RUN_DIR/rollouts")
+    verification=(data.shuffle=false data.seed=271828 trainer.save_freq=3 "trainer.rollout_data_dir=$RUN_DIR/rollouts")
 fi
 exec bash "$PLUGIN_DIR/scripts/accelerators/neuron/run_neuron.sh" \
     actor_rollout_ref.actor.torchtitan.context_parallel_size="$cp_size" \
