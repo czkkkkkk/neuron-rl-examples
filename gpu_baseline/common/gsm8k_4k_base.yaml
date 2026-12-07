@@ -1,0 +1,109 @@
+# GPU baseline for GSM8K GRPO at 4k (prompt 512 + response 3584): 16 prompts x 4 responses, T=1, top_k=256
+# (the candidate cap of the Trainium device sampler, so both backends sample the same way), AdamW lr 1e-6
+# decaying linearly to 0 over the run (TorchTitan's schedule with steps = total_training_steps), no KL, fixed
+# data order. Model-specific layouts are in ../qwen3_8b/config and ../qwen38_27b/config.
+data:
+  train_files: ${oc.env:DATA_DIR}/train.parquet
+  val_files: ${oc.env:DATA_DIR}/test.parquet
+  val_max_samples: 8
+  train_batch_size: 16
+  max_prompt_length: 512
+  max_response_length: 3584
+  filter_overlong_prompts: true
+  dataloader_num_workers: 0
+  shuffle: false
+  seed: 271828
+  apply_chat_template_kwargs:
+    enable_thinking: false
+
+algorithm:
+  adv_estimator: grpo
+
+actor_rollout_ref:
+  hybrid_engine: false
+  model:
+    path: ${oc.env:MODEL_DIR}
+    use_remove_padding: false
+    use_fused_kernels: false
+  actor:
+    ppo_mini_batch_size: 16
+    ppo_micro_batch_size_per_gpu: 1
+    use_dynamic_bsz: false
+    use_kl_loss: false
+    kl_loss_coef: 0.001
+    optim:
+      lr: 1.0e-6
+    torchtitan: &cuda_engine
+      _target_: verl.workers.config.TorchtitanEngineConfig
+      attn_type: flex
+      spmd_backend: default
+      dtype: bfloat16
+      use_remove_padding: false
+      activation_checkpoint: full
+      use_torch_compile: false
+      max_seq_len: 4096
+      tensor_parallel_size: 4
+      data_parallel_size: 1
+      data_parallel_replicate_size: 1
+      data_parallel_shard_size: 1
+      param_offload: false
+      optimizer_offload: false
+  ref:
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    torchtitan:
+      <<: *cuda_engine
+      forward_only: true
+  rollout:
+    name: vllm
+    nnodes: 1
+    tensor_model_parallel_size: 1
+    dtype: bfloat16
+    load_format: auto
+    n: 4
+    temperature: 1.0
+    top_k: 256
+    top_p: 1.0
+    max_model_len: 4096
+    max_num_batched_tokens: 4096
+    max_num_seqs: 8
+    calculate_log_probs: false
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    enable_sleep_mode: false
+    free_cache_engine: false
+    enable_prefix_caching: false
+    enable_chunked_prefill: true
+    enforce_eager: true
+    gpu_memory_utilization: 0.80
+    engine_kwargs:
+      vllm:
+        logprobs_mode: raw_logprobs
+    agent:
+      num_workers: 4
+    checkpoint_engine:
+      backend: nccl
+      update_weights_bucket_megabytes: 128
+
+reward:
+  num_workers: 1
+
+trainer:
+  device: cuda
+  use_v1: true
+  nnodes: 1
+  total_epochs: 1
+  total_training_steps: 50
+  project_name: gsm8k_4k_gpu
+  experiment_name: ${oc.env:EXPERIMENT_NAME,gsm8k_4k_gpu}
+  logger: [console, file]
+  val_before_train: false
+  test_freq: -1
+  save_freq: 50
+  resume_mode: disable
+  rollout_data_dir: ${oc.env:RUN_DIR}/rollouts
+  default_local_dir: ${oc.env:RUN_DIR}/checkpoints
+  v1:
+    trainer_mode: separate_async
+    separate_async:
+      parameter_sync_step: 1

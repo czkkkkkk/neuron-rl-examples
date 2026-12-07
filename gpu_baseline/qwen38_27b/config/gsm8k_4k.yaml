@@ -1,0 +1,29 @@
+# Qwen3.8-27B on two 8xH100 nodes: TorchTitan actor TP4 x FSDP2 on one node (the fp32 Adam state does not fit
+# 4 x 80 GB), 8 x TP1 vLLM replicas on the other.
+defaults:
+  - ppo_trainer
+  - gsm8k_4k_base
+  - _self_
+  - override model_engine: torchtitan
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+actor_rollout_ref:
+  actor:
+    torchtitan:
+      data_parallel_size: 2
+      data_parallel_shard_size: 2
+  ref:
+    torchtitan:
+      data_parallel_size: 2
+      data_parallel_shard_size: 2
+  rollout:
+    n_gpus_per_node: 8
+    engine_kwargs:
+      vllm:
+        limit_mm_per_prompt: {image: 0, video: 0}
+
+trainer:
+  n_gpus_per_node: 8
