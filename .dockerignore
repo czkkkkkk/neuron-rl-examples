@@ -4,3 +4,4 @@
 !docker/install-system.sh
 !docker/install-python.sh
 !docker/requirements.lock
+!docker/check_sdk.py

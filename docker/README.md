@@ -13,13 +13,13 @@ Run `docker/dev.sh` from the examples worktree and set `VERL_DEV_TORCHTITAN_DIR`
 to the TorchTitan-Neuron worktree. The launcher mounts both source trees and
 Git metadata for linked worktrees. Give this combination a distinct
 `VERL_DEV_CONTAINER` name. Set `VERL_DEV_STORAGE` to the existing `.docker-data`
-directory to reuse the model and compiler caches. `VERL_DEV_NEURON_DEVICE_COUNT`
+directory to reuse SDK 2.34 model and compiler caches. Start with a fresh compiler cache when changing SDK versions. `VERL_DEV_NEURON_DEVICE_COUNT`
 selects how many Trainium devices to mount, starting at device zero (default 2).
 
 ## 1. Check the host and enter the repository
 
 Running the examples requires a Linux Trainium2 host with Docker, Neuron driver
-`2.31.7.0`, and EFA drivers/devices already installed. The image supplies userspace
+`2.32.6.0`, and EFA drivers/devices already installed. The image supplies userspace
 libraries; it does not install host kernel drivers. Building the image itself
 does not require Neuron devices.
 
@@ -35,7 +35,7 @@ ls -l /dev/neuron0 /dev/neuron1 /dev/infiniband
 ```
 
 `docker info` must connect to the Docker daemon. The driver version should be
-`2.31.7.0`, and the listed device paths must exist before starting the development
+`2.32.6.0`, and the listed device paths must exist before starting the development
 container. The recipe's hardware check enforces that driver version.
 
 Use the repository root as the working directory for all following host commands.
@@ -63,15 +63,15 @@ git clone https://github.com/amazon-contributing/upstream-to-verl-hardware-plugi
 git clone https://github.com/czkkkkkk/torchtitan-neuron.git ../torchtitan-neuron
 git clone https://github.com/czkkkkkk/vllm-neuron.git ../vllm-neuron
 
-# Starting revisions validated with this environment:
-git -C ../upstream-to-verl-hardware-plugin checkout 5e5aaee1967e228ce116b303089bd55128859540
-git -C ../torchtitan-neuron checkout 4c01242f15d86a724110310847aae77526fe674b
-git -C ../vllm-neuron checkout eb6cb360f7cff6082e22a9437d8ce0ba3891304a
+# Source revisions used by the SDK 2.34 image:
+git -C ../upstream-to-verl-hardware-plugin checkout 7b2642087eb7a7e4f246d0ac007596508db094c8
+git -C ../torchtitan-neuron checkout 98afedf244786dbf8696ae47d7c0fe4ab37f1edf
+git -C ../vllm-neuron checkout 3337166f7eedc3be0e6b004abc5955719200147c
 ```
 
-The two Neuron backend clones come from the `czkkkkkk` forks. The pinned commits
-above match the validated environment; create development branches from them
-when needed. The launcher never checks out commits or changes branches.
+The image pins commits from the hardware plugin’s `neuron-staging` branch and
+the two Neuron backends’ `staging-2.34` branches. The launcher mounts whichever
+commits you check out locally.
 
 The launcher supports ordinary clones and linked worktrees. For a different
 directory layout, set the source directory variables
@@ -91,7 +91,7 @@ export VERL_DEV_IMAGE="$BASE_IMAGE"
 
 # Confirm the image exists and check its installed package versions.
 docker image inspect "$VERL_DEV_IMAGE" --format '{{.Id}}'
-docker run --rm "$VERL_DEV_IMAGE" bash -c 'python "$PLUGIN_DIR/scripts/accelerators/neuron/check_neuron_environment.py"'
+docker run --rm "$VERL_DEV_IMAGE" python /opt/verl/build/check_sdk.py both
 ```
 
 Wait for the build to finish successfully before continuing. It installs Python
@@ -103,6 +103,25 @@ user.
 The build also checks package versions and native compiler shared-library
 dependencies. It downloads pinned source snapshots from public repositories;
 your local checkouts are mounted when you start the development container.
+
+### Python dependency compatibility
+
+All roles use `/opt/verl/venv/bin/python`. The training and rollout processes
+load their respective Neuron runtimes from that environment.
+
+| Package in the image | Declared Transformers requirement |
+| --- | --- |
+| verl 0.9.1 | `>=5.5.3,!=5.6.0,<5.11` |
+| vLLM 0.32.0 | `>=5.16.1,<5.20.0` |
+| vLLM-Neuron 0.32.0.1.3.0 | `<5.18.0` |
+| TorchTitan-Neuron 0.2.2+neuron.2 | No runtime Transformers constraint |
+
+The verl and vLLM ranges do not overlap. The image deliberately installs
+`transformers==5.17.0` with `--no-deps`, so a dependency checker will report a
+conflict with verl. End-to-end GRPO runs completed on Trainium2 with dense
+Qwen3-8B and Qwen3.8-27B at CP1 and CP2. Dense Qwen3-8B CP2 remains
+experimental because two parameter gradients exceeded the CP1 comparison
+tolerances. [Pinned packages](requirements.lock) · [Dense verification](../benchmarks/rl/README.md)
 
 ## 4. Start the container and open its shell
 
@@ -134,8 +153,7 @@ command -v python
 # Expected: /opt/verl/venv/bin/python
 ```
 
-Python is already on `PATH`; no environment activation is needed. The launcher
-mounts your host directories as follows:
+The launcher mounts each host checkout at its editable installation path.
 
 | Host checkout | Container path |
 | --- | --- |
@@ -158,7 +176,7 @@ Coordinate use of these devices on the shared cluster.
 Run the hardware check inside the container.
 
 ```bash
-python "$PLUGIN_DIR/scripts/accelerators/neuron/check_neuron_environment.py" --hardware
+python /opt/verl/build/check_sdk.py both --hardware
 ```
 
 For training, follow the build and run instructions for [GSM8K](../gsm8k/README.md)
@@ -225,7 +243,7 @@ top-level packages change, refresh the editable installations.
 **Container:**
 
 ```bash
-uv pip install --no-deps --no-build-isolation \
+uv pip install --python "$VERL_NEURON_PYTHON" --no-deps --no-build-isolation \
   -e /opt/verl/sources/torchtitan-neuron \
   -e /opt/verl/sources/vllm-neuron \
   -e /opt/verl/sources/verl-hardware-plugin

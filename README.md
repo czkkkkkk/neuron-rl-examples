@@ -31,15 +31,19 @@ The development launcher mounts the sibling `torchtitan-neuron`, `vllm-neuron`,
 and `upstream-to-verl-hardware-plugin` Git checkouts at their editable-install
 paths. Code edits, branches, and commits persist in the host repositories.
 
-The environment is validated on Trainium2. Python and its dependencies are
-installed inside the Docker image.
+The controller, training actors, and rollout workers share one Python environment
+in the SDK 2.34 image. It pins `transformers==5.17.0`, which satisfies vLLM
+0.32.0 and vLLM-Neuron but conflicts with verl 0.9.1's declared `transformers<5.11`
+upper bound. We tested this combination end to end on Trainium2 with dense
+Qwen3-8B and Qwen3.8-27B, each with context parallelism disabled and enabled
+(CP1 and CP2). [Dependency details](docker/README.md#python-dependency-compatibility)
 
 ## Examples
 
 | Example | Model | Method | What it demonstrates |
 | --- | --- | --- | --- |
 | [GSM8K](gsm8k/README.md) | Qwen3-0.6B | GRPO | Math reasoning with generation, rule-based rewards, training, and actor-to-rollout weight synchronization |
-| [Qwen3.8-27B on SDK 2.33.1](qwen3_8/README.md) | Qwen3.8-27B text | GRPO | Three training steps with a full 27B actor and four V2 rollout replicas on one Trn2 |
+| [Qwen3.8-27B on SDK 2.34.0](qwen3_8/README.md) | Qwen3.8-27B text | GRPO | Three training steps with a full 27B actor and four V2 rollout replicas on one Trn2 |
 | [MemAgent on HotpotQA](memagent/README.md) | Qwen3-8B | GRPO | Multi-turn agentic RL through uni-agent: chunked long-context reading with a carried memory on a fixed compiled frame |
 
 The GSM8K guide includes a two-step smoke run to verify the environment and
