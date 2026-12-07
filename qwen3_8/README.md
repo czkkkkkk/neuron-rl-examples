@@ -1,6 +1,6 @@
 # Qwen3.8-27B text GRPO on Neuron SDK 2.34.0
 
-This example trains the full BF16 text decoder on GSM8K. One **trn2.48xlarge** runs both roles: 32 logical NeuronCores train the TorchTitan actor, and 32 run four vLLM V2 rollout replicas (TP8 each). The actor uses TP4 × CP1 × DP-shard8. No GPU, profiler server, second host, private wheel, or sibling Git checkout is required.
+This example trains the full BF16 text decoder on GSM8K. One **trn2.48xlarge** runs both roles: 32 logical NeuronCores train the TorchTitan actor, and 32 run four vLLM V2 rollout replicas (TP8 each). The actor defaults to TP4 × CP1 × DP-shard8. Set `CONTEXT_PARALLEL_SIZE=2` for TP4 × CP2 × DP-shard4. No GPU, profiler server, second host, private wheel, or sibling Git checkout is required.
 
 The recipe uses 16 prompts per batch, two sampled responses per prompt, a 256-token prompt limit, a 256-token response limit and three optimizer updates. After each update, the actor ranks assemble weight buckets in Trainium device memory. NIXL transfers the tensor-parallel shards directly over EFA into the device buffers of all four rollout replicas. [Complete configuration](config/qwen38_grpo.yaml)
 
@@ -47,3 +47,10 @@ bash qwen3_8/run_container.sh
 ```
 
 The launcher uses the image's source snapshots and mounts the checkpoint and dataset read-only. It prints the run directory under `$WORK_PATH/runs` and returns the training container's exit status. That directory's `train.log` contains the step metrics and weight-transfer logs. The first run compiles training and rollout graphs. Subsequent runs reuse the compiler caches.
+
+To verify both actor layouts, run the following jobs in sequence. Each writes the final actor checkpoint and the sampled responses alongside its training log.
+
+```bash
+CONTEXT_PARALLEL_SIZE=1 bash qwen3_8/run_container.sh --verify
+CONTEXT_PARALLEL_SIZE=2 bash qwen3_8/run_container.sh --verify
+```

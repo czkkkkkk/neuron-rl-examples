@@ -1,6 +1,6 @@
 # Qwen3-8B GSM8K on Trainium2
 
-Run from the repository root on an idle `trn2.48xlarge` with Docker, Git, Python 3, Neuron driver `2.32.6.0`, and EFA. The recipe uses `docker/dev.sh` to give TorchTitan 32 logical NeuronCores (TP 4 × FSDP 8) and vLLM-Neuron 32 logical NeuronCores (four TP 8 replicas). NIXL transfers weights directly between their device buffers over EFA. [Host setup](../../docker/README.md#1-check-the-host-and-enter-the-repository)
+Run from the repository root on an idle `trn2.48xlarge` with Docker, Git, Python 3, Neuron driver `2.32.6.0`, and EFA. The recipe uses `docker/dev.sh` to give TorchTitan 32 logical NeuronCores (TP4 × CP1 × DP-shard8 by default) and vLLM-Neuron 32 logical NeuronCores (four TP 8 replicas). NIXL transfers weights directly between their device buffers over EFA. [Host setup](../../docker/README.md#1-check-the-host-and-enter-the-repository)
 
 ## Run
 
@@ -21,6 +21,13 @@ benchmarks/rl/run.sh
 ```
 
 If `.docker-data/data/` already contains `Qwen3-8B/` and `gsm8k/{train,test}.parquet`, run just the second command. Set `VERL_DEV_STORAGE` to use another storage directory. On first use the launcher fetches pinned revisions of the hardware plugin, TorchTitan-Neuron, and vLLM-Neuron.
+
+For SDK 2.34 verification, run these jobs in sequence. Both layouts reserve 32 actor cores and four TP8 rollout replicas. CP2 uses four data shards. Verification requests the processed log probability of each sampled token, records the responses, and saves the step-four actor checkpoint.
+
+```bash
+CONTEXT_PARALLEL_SIZE=1 benchmarks/rl/run.sh --verify
+CONTEXT_PARALLEL_SIZE=2 benchmarks/rl/run.sh --verify
+```
 
 Before training, the launcher sends data from a training core to a rollout core and verifies the received bytes. If that check fails, see `transport.log` in the printed run directory. `run.sh --direct` runs the same benchmark.
 
