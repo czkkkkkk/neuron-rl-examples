@@ -64,7 +64,7 @@ git clone https://github.com/czkkkkkk/torchtitan-neuron.git ../torchtitan-neuron
 git clone https://github.com/czkkkkkk/vllm-neuron.git ../vllm-neuron
 
 # Source revisions used by the SDK 2.34 image:
-git -C ../upstream-to-verl-hardware-plugin checkout 6a2d9af081add3a3bd3b76c08c7f12b0b5535ec9
+git -C ../upstream-to-verl-hardware-plugin checkout 144207cdaabffb0189275badf2bb0266ac2d99c1
 git -C ../torchtitan-neuron checkout 98afedf244786dbf8696ae47d7c0fe4ab37f1edf
 git -C ../vllm-neuron checkout df145077e00e23d201249fbb877a08ef65b4af39
 ```

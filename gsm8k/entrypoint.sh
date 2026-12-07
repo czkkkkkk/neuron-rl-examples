@@ -19,7 +19,7 @@ case "${1:-gsm8k}" in
         python /opt/verl/build/check_sdk.py both --hardware
         prepare_gsm8k
         export RUN_DIR=${RUN_DIR:-"/runs/$(date -u +%Y%m%d-%H%M%S)"}
-        exec bash "$PLUGIN_DIR/scripts/accelerators/neuron/run_neuron.sh" "++ray_kwargs.ray_init.runtime_env.env_vars.VERL_NEURON_ROLLOUT_PYTHON=\"$VERL_NEURON_ROLLOUT_PYTHON\"" "$@"
+        exec bash "$PLUGIN_DIR/scripts/accelerators/neuron/run_neuron.sh" "$@"
         ;;
     prepare)
         prepare_gsm8k
