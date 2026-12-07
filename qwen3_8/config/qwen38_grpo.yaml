@@ -49,8 +49,6 @@ actor_rollout_ref:
       data_parallel_size: 8
       data_parallel_replicate_size: 1
       data_parallel_shard_size: 8
-      weight_sync_shared_host_bucket: true
-      weight_sync_cpu_gather_threshold_bytes: 536870912
       param_offload: false
       optimizer_offload: false
   ref:
