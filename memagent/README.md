@@ -17,28 +17,22 @@ vLLM rollout replicas (TP8 each), with NIXL weight streaming.
 
 Start in this repository's root, with Docker BuildKit and network access to the public package
 indexes and GitHub. Running requires an exclusive Trainium2 host with all 16 Neuron devices, EFA and
-a loaded Neuron driver. The image supplies the SDK 2.33.1 user-space libraries.
+Neuron driver 2.32.6.0. The image supplies the SDK 2.34.0 user-space libraries.
 
 ```bash
 cat /sys/module/neuron/version
 ls /dev/neuron{0..15} /dev/infiniband
-export BASE_IMAGE="$USER-neuron-rl:base" MEMAGENT_IMAGE="$USER-memagent:2.33.1"
+export BASE_IMAGE="$USER-neuron-rl:base" MEMAGENT_IMAGE="$USER-memagent:2.34.0"
 docker build --platform linux/amd64 -t "$BASE_IMAGE" .
 docker build --platform linux/amd64 --build-arg BASE_IMAGE="$BASE_IMAGE" \
     -f memagent/Dockerfile -t "$MEMAGENT_IMAGE" .
 docker run --rm --device /dev/neuron0 "$MEMAGENT_IMAGE"   # driver, SDK pins, a device op
 ```
 
-If you already built the base for GSM8K, reuse that tag and run only the MemAgent build. The build
-runs `check_sdk.py`, which pins these sources and validates `task_config.yaml`, so drift fails the
-build rather than a run.
-
-| Component | Revision | What it provides |
-| --- | --- | --- |
-| [uni-agent](https://github.com/verl-project/uni-agent/tree/release/v0.1.1) | `1fd09f8d8efb66cc3404c688d80b87b4f8fef085` (v0.1.1) | MemAgent loop, HotpotQA task and reward, gateway, verl rollout adapter |
-| [TorchTitan-Neuron](https://github.com/czkkkkkk/torchtitan-neuron/pull/1) | `f7a0ca1e6999d9c08901535729f57b769a9f488d` | Text actor and checkpoint import |
-| [vLLM-Neuron](https://github.com/czkkkkkk/vllm-neuron/pull/1) | `330691a3545685c36d4edf62882c0de052dd3e4d` | Neuron rollout engine |
-| [verl hardware plugin](https://github.com/amazon-contributing/upstream-to-verl-hardware-plugin/pull/10) | `3a248edcf93c39a77e8e47b72322909f17985212` | GRPO integration, streamed weight updates, chunked log-prob head, `seq_buckets` |
+If you already built the shared SDK 2.34 base for GSM8K, reuse it here. MemAgent inherits its
+TorchTitan-Neuron, vLLM-Neuron and verl plugin revisions. The image adds [uni-agent v0.1.1](https://github.com/verl-project/uni-agent/tree/1fd09f8d8efb66cc3404c688d80b87b4f8fef085)
+and verifies its verl imports and task configuration during the build. To inspect the exact pins, run
+`docker run --rm "$MEMAGENT_IMAGE" cat /opt/verl/{source-revisions,memagent-revisions}.txt`.
 
 ## 2. Prepare the checkpoint and dataset
 
@@ -76,7 +70,7 @@ bash memagent/run_container.sh trainer.total_training_steps=2 trainer.val_before
     trainer.test_freq=-1 trainer.save_freq=-1
 ```
 
-[Validation results](RESULTS.md) record a completed two-step run and its metrics.
+The [SDK 2.33.1 validation results](RESULTS.md) record the earlier two-step baseline.
 
 The launcher prints its run directory under `$WORK_PATH/runs` and returns the container's exit
 status. There, `train.log` holds the step metrics and weight-transfer logs, and `agent_logs/` holds

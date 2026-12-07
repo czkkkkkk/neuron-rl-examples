@@ -29,4 +29,5 @@ exec bash "$PLUGIN_DIR/scripts/accelerators/neuron/run_neuron.sh" \
     "++ray_kwargs.ray_init.runtime_env.env_vars.TORCH_NEURONX_NEFF_CACHE_DIR=$TORCH_NEURONX_NEFF_CACHE_DIR" \
     "++ray_kwargs.ray_init.runtime_env.env_vars.TORCH_NEURONX_NEFF_LOCAL_CACHE_DIR=$TORCH_NEURONX_NEFF_LOCAL_CACHE_DIR" \
     "++ray_kwargs.ray_init.runtime_env.env_vars.TORCH_NEURONX_NEFF_CACHE_LOCK_TIMEOUT='$TORCH_NEURONX_NEFF_CACHE_LOCK_TIMEOUT'" \
+    "++ray_kwargs.ray_init.runtime_env.env_vars.VERL_NEURON_ROLLOUT_PYTHON=\"$VERL_NEURON_ROLLOUT_PYTHON\"" \
     "++data.context_chunk_size=4096" "$@"

@@ -1,4 +1,4 @@
-# Complete Python package set from the successful 2026-11-16 GSM8K run.
+# SDK 2.34.0 actor and controller package set. The rollout environment starts from this lock.
 # Source packages are installed separately at the Dockerfile revisions.
 # Install with --no-deps; intentional exclusions are documented in docker/README.md.
 absl-py==2.5.1
@@ -233,5 +233,3 @@ xgrammar==0.2.9
 xxhash==4.1.0
 yarl==1.25.1
 zipp==4.1.2
-torchtitan-neuron==0.2.2+neuron.2
-vllm-neuron==0.32.0.1.3.0+a52d3fa

@@ -23,26 +23,7 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/verl/python \
     VLLM_PLUGINS="" \
     NEURON_LOGICAL_NC_CONFIG=2
 
-# Immutable public source snapshots.
-ARG PLUGIN_REVISION=5e5aaee1967e228ce116b303089bd55128859540
-ARG TORCHTITAN_REVISION=4c01242f15d86a724110310847aae77526fe674b
-ARG VLLM_NEURON_REVISION=eb6cb360f7cff6082e22a9437d8ce0ba3891304a
-RUN <<'BASH'
-set -euo pipefail
-fetch_source() {
-    local repository=$1 revision=$2 destination=$3
-    mkdir -p "$destination"
-    curl --fail --location --retry 3 "https://codeload.github.com/$repository/tar.gz/$revision" \
-        | tar -xz --strip-components=1 -C "$destination"
-}
-fetch_source amazon-contributing/upstream-to-verl-hardware-plugin "$PLUGIN_REVISION" "$PLUGIN_DIR"
-fetch_source czkkkkkk/torchtitan-neuron "$TORCHTITAN_REVISION" /opt/verl/sources/torchtitan-neuron
-fetch_source czkkkkkk/vllm-neuron "$VLLM_NEURON_REVISION" /opt/verl/sources/vllm-neuron
-printf 'verl-hardware-plugin %s\ntorchtitan-neuron %s\nvllm-neuron %s\n' \
-    "$PLUGIN_REVISION" "$TORCHTITAN_REVISION" "$VLLM_NEURON_REVISION" > /opt/verl/source-revisions.txt
-BASH
-
-COPY docker/requirements.lock docker/install-python.sh docker/check_sdk.py /opt/verl/build/
+COPY docker/requirements.lock docker/install-python.sh /opt/verl/build/
 RUN --mount=type=cache,target=/root/.cache/uv \
     bash /opt/verl/build/install-python.sh \
     && chown -R ubuntu:ubuntu /opt/verl
@@ -75,6 +56,39 @@ assert checked, "No native Neuron compiler binaries found"
 print(f"Checked shared libraries for {checked} Neuron compiler binaries.")
 PY
 
+# Immutable public source snapshots.
+ARG PLUGIN_REVISION=6a2d9af081add3a3bd3b76c08c7f12b0b5535ec9
+ARG TORCHTITAN_REVISION=98afedf244786dbf8696ae47d7c0fe4ab37f1edf
+ARG VLLM_NEURON_REVISION=df145077e00e23d201249fbb877a08ef65b4af39
+RUN <<'BASH'
+set -euo pipefail
+fetch_source() {
+    local repository=$1 revision=$2 destination=$3
+    mkdir -p "$destination"
+    curl --fail --location --retry 3 "https://codeload.github.com/$repository/tar.gz/$revision" \
+        | tar -xz --strip-components=1 -C "$destination"
+}
+fetch_source czkkkkkk/upstream-to-verl-hardware-plugin "$PLUGIN_REVISION" "$PLUGIN_DIR"
+fetch_source czkkkkkk/torchtitan-neuron "$TORCHTITAN_REVISION" /opt/verl/sources/torchtitan-neuron
+fetch_source czkkkkkk/vllm-neuron "$VLLM_NEURON_REVISION" /opt/verl/sources/vllm-neuron
+printf 'verl-hardware-plugin %s\ntorchtitan-neuron %s\nvllm-neuron %s\n' \
+    "$PLUGIN_REVISION" "$TORCHTITAN_REVISION" "$VLLM_NEURON_REVISION" > /opt/verl/source-revisions.txt
+chown -R ubuntu:ubuntu /opt/verl/sources
+BASH
+
+COPY docker/check_sdk.py /opt/verl/build/
+USER ubuntu
+RUN <<'BASH'
+set -euo pipefail
+for python in "$VERL_NEURON_PYTHON" "$VERL_NEURON_ROLLOUT_PYTHON"; do
+    uv pip install --python "$python" --no-deps --no-build-isolation \
+        -e /opt/verl/sources/torchtitan-neuron -e /opt/verl/sources/vllm-neuron -e "$PLUGIN_DIR"
+done
+"$VERL_NEURON_PYTHON" /opt/verl/build/check_sdk.py both
+uv pip freeze --python "$VERL_NEURON_PYTHON" > /opt/verl/installed-packages.txt
+uv pip freeze --python "$VERL_NEURON_ROLLOUT_PYTHON" > /opt/verl/rollout-installed-packages.txt
+BASH
+
 ENV RAY_DEDUP_LOGS=1 \
     HF_HOME=/cache/huggingface \
     XDG_CACHE_HOME=/cache \
@@ -82,6 +96,7 @@ ENV RAY_DEDUP_LOGS=1 \
     VLLM_CACHE_ROOT=/cache/vllm \
     TORCHINDUCTOR_CACHE_DIR=/cache/torchinductor \
     PYTHONPYCACHEPREFIX=/cache/pycache
+USER root
 RUN mkdir -p /data /cache /runs \
     && chown ubuntu:ubuntu /data /cache /runs
 USER ubuntu

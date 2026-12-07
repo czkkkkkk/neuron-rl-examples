@@ -7,8 +7,6 @@ uv venv --managed-python --python 3.12.13 /opt/verl/venv
 uv pip install --python "$VERL_NEURON_PYTHON" --torch-backend cpu \
     --index https://pip.repos.neuron.amazonaws.com --index-strategy unsafe-best-match \
     --no-deps -r /opt/verl/build/requirements.lock
-uv pip install --python "$VERL_NEURON_PYTHON" --no-deps --no-build-isolation \
-    -e "$PLUGIN_DIR"
 
 "$VERL_NEURON_PYTHON" - <<'PY'
 import sys
@@ -39,6 +37,3 @@ for path in Path("/opt/verl/rollout/bin").iterdir():
 PYTHON
 uv pip install --python "$VERL_NEURON_ROLLOUT_PYTHON" --no-deps --default-index https://pypi.org/simple \
     vllm==0.32.0 transformers==5.17.0 tokenizers==0.23.3 xgrammar==0.2.8 flashinfer-python==0.7.0.post1
-"$VERL_NEURON_PYTHON" /opt/verl/build/check_sdk.py trainer
-"$VERL_NEURON_ROLLOUT_PYTHON" /opt/verl/build/check_sdk.py rollout
-uv pip freeze --python "$VERL_NEURON_PYTHON" > /opt/verl/installed-packages.txt

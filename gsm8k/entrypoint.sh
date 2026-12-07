@@ -16,7 +16,7 @@ prepare_gsm8k() {
 case "${1:-gsm8k}" in
     gsm8k)
         if [[ $# -gt 0 ]]; then shift; fi
-        python /opt/verl/build/check_sdk.py trainer --hardware
+        python /opt/verl/build/check_sdk.py both --hardware
         prepare_gsm8k
         export RUN_DIR=${RUN_DIR:-"/runs/$(date -u +%Y%m%d-%H%M%S)"}
         exec bash "$PLUGIN_DIR/scripts/accelerators/neuron/run_neuron.sh" "++ray_kwargs.ray_init.runtime_env.env_vars.VERL_NEURON_ROLLOUT_PYTHON=\"$VERL_NEURON_ROLLOUT_PYTHON\"" "$@"
@@ -26,7 +26,7 @@ case "${1:-gsm8k}" in
         ;;
     check)
         shift
-        exec python /opt/verl/build/check_sdk.py trainer "$@"
+        exec python /opt/verl/build/check_sdk.py both "$@"
         ;;
     *)
         exec "$@"

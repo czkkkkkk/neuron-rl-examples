@@ -2,9 +2,7 @@
 
 GSM8K is a typical RL example in this repository. It trains Qwen3-0.6B for math
 reasoning using GRPO, Neuron TorchTitan for training, and vLLM-Neuron for rollout
-generation. The example follows the plugin's
-[Neuron recipe](https://github.com/amazon-contributing/upstream-to-verl-hardware-plugin/blob/5e5aaee1967e228ce116b303089bd55128859540/docs/accelerators/neuron/README.md)
-and uses the repository's [shared Docker environment](../docker/README.md).
+generation. It uses the [shared SDK 2.34 environment](../docker/README.md).
 
 ## Build the image
 
@@ -21,7 +19,7 @@ docker run --rm "$VERL_DEV_IMAGE" check
 
 ## Run the example
 
-On a Trainium2 host with driver `2.31.7.0` and EFA, run the image with its
+On a Trainium2 host with driver `2.32.6.0` and EFA, run the image with its
 bundled sources. Run from the repository root with `VERL_DEV_IMAGE` set.
 
 ```bash
