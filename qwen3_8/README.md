@@ -2,7 +2,7 @@
 
 This example trains the full BF16 text decoder on GSM8K. One **trn2.48xlarge** runs both roles: 32 logical NeuronCores train the TorchTitan actor, and 32 run four vLLM V2 rollout replicas (TP8 each). The actor defaults to TP4 × CP1 × DP-shard8. Set `CONTEXT_PARALLEL_SIZE=2` for TP4 × CP2 × DP-shard4. No GPU, profiler server, second host, private wheel, or sibling Git checkout is required.
 
-The recipe uses 16 prompts per batch, two sampled responses per prompt, a 256-token prompt limit, a 256-token response limit and three optimizer updates. Each update streams the new actor weights over NIXL to all four rollout replicas. The actor ranks share a host-memory bucket. The complete configuration is in [qwen38_grpo.yaml](config/qwen38_grpo.yaml).
+The recipe uses 16 prompts per batch, two sampled responses per prompt, a 256-token prompt limit, a 256-token response limit and three optimizer updates. After each update, the actor ranks assemble weight buckets in Trainium device memory. NIXL transfers the tensor-parallel shards directly over EFA into the device buffers of all four rollout replicas. [Complete configuration](config/qwen38_grpo.yaml)
 
 ## 1. Build the image
 
