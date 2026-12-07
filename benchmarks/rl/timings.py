@@ -22,6 +22,8 @@ def read_steps(path):
             else:
                 # The built-in gen timer starts after dispatch. The residual includes both.
                 rollout = total - training - weight_sync - float(metrics["timing_s/adv"])
+                # Verification also saves an actor checkpoint inside the step timer.
+                rollout -= float(metrics.get("timing_s/save_checkpoint", 0))
                 rollout_method = "step_residual"
             rows.append({
                 "step": step,
