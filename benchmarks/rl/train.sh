@@ -19,6 +19,16 @@ fi
 export CONFIG_PATH=/workspace/gsm8k/config CONFIG_NAME=neuron_gsm8k
 export HF_HUB_OFFLINE=1 RAY_USAGE_STATS_ENABLED=0 OMP_NUM_THREADS=2
 export TORCH_CACHING_PRECOMPILE=0 VLLM_NEURON_DISABLE_PARALLEL_TRACE=1
+cp_size=${CONTEXT_PARALLEL_SIZE:-1}
+case "$cp_size" in 1|2) ;; *) echo 'CONTEXT_PARALLEL_SIZE must be 1 or 2' >&2; exit 2 ;; esac
+dp=$((8 / cp_size))
+verification=()
+if [[ ${1:-} == --verify ]]; then
+    shift
+    verification=(data.shuffle=false trainer.save_freq=4 "trainer.rollout_data_dir=$RUN_DIR/rollouts"
+        actor_rollout_ref.rollout.calculate_log_probs=true
+        ++actor_rollout_ref.rollout.engine_kwargs.vllm.logprobs_mode=processed_logprobs)
+fi
 exec bash "$PLUGIN_DIR/scripts/accelerators/neuron/run_neuron.sh" \
     data.train_max_samples=-1 data.train_batch_size=16 \
     data.max_prompt_length=1024 data.max_response_length=1024 \
@@ -32,12 +42,12 @@ exec bash "$PLUGIN_DIR/scripts/accelerators/neuron/run_neuron.sh" \
     '++actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config.neuron_config.num_batched_tokens_buckets=[2048]' \
     '++actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config.neuron_config.num_seqs_buckets=[1,2,4,8]' \
     '++actor_rollout_ref.rollout.engine_kwargs.vllm.additional_config.neuron_config.on_device_sampling_config.full_vocab_gumbel=true' \
-    actor_rollout_ref.actor.torchtitan.tensor_parallel_size=4 \
-    actor_rollout_ref.actor.torchtitan.data_parallel_size=8 \
-    actor_rollout_ref.actor.torchtitan.data_parallel_shard_size=8 \
+    actor_rollout_ref.actor.torchtitan.context_parallel_size="$cp_size" actor_rollout_ref.actor.torchtitan.tensor_parallel_size=4 \
+    actor_rollout_ref.actor.torchtitan.data_parallel_size="$dp" \
+    actor_rollout_ref.actor.torchtitan.data_parallel_shard_size="$dp" \
     actor_rollout_ref.actor.torchtitan.activation_checkpoint=full actor_rollout_ref.actor.torchtitan.max_seq_len=2048 \
-    actor_rollout_ref.ref.torchtitan.tensor_parallel_size=4 actor_rollout_ref.ref.torchtitan.data_parallel_size=8 \
-    actor_rollout_ref.ref.torchtitan.data_parallel_shard_size=8 actor_rollout_ref.ref.torchtitan.activation_checkpoint=full \
+    actor_rollout_ref.ref.torchtitan.context_parallel_size="$cp_size" actor_rollout_ref.ref.torchtitan.tensor_parallel_size=4 actor_rollout_ref.ref.torchtitan.data_parallel_size="$dp" \
+    actor_rollout_ref.ref.torchtitan.data_parallel_shard_size="$dp" actor_rollout_ref.ref.torchtitan.activation_checkpoint=full \
     actor_rollout_ref.ref.torchtitan.max_seq_len=2048 trainer.experiment_name=gsm8k_qwen3_8b_32x32 \
     trainer.v1.trainer_mode=separate_async trainer.v1.separate_async.num_warmup_batches=0 \
-    trainer.v1.separate_async.parameter_sync_step=1 trainer.total_training_steps=4 trainer.save_freq=-1 "$@"
+    trainer.v1.separate_async.parameter_sync_step=1 trainer.total_training_steps=4 trainer.save_freq=-1 "${verification[@]}" "$@"

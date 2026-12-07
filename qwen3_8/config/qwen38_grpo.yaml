@@ -107,7 +107,7 @@ trainer:
   total_epochs: 15
   total_training_steps: 3
   project_name: neuron_gsm8k
-  experiment_name: qwen38_27b_sdk2331
+  experiment_name: qwen38_27b_sdk234
   logger: [console]
   val_before_train: false
   test_freq: -1

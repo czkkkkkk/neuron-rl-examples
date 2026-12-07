@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage() { echo "Usage: VERL_DEV_IMAGE=<gsm8k-image> $0 [--prepare|--direct]"; }
+usage() { echo "Usage: VERL_DEV_IMAGE=<gsm8k-image> $0 [--prepare|--direct|--verify]"; }
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    ''|--prepare|--direct) ;;
+    ''|--prepare|--direct|--verify) ;;
     *) usage >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then usage >&2; exit 2; fi
@@ -20,8 +20,8 @@ mkdir -p "$sources" "$VERL_DEV_STORAGE/runs"
 # Publish each checkout only after fetching its pinned revision.
 checkout() (
     set -euo pipefail
-    local repo=$1 rev=$2 suffix=${3:-}
-    local dest="$sources/${repo##*/}-$rev$suffix"
+    local repo=$1 rev=$2
+    local dest="$sources/${repo##*/}-$rev"
     if [[ ! -d "$dest/.git" ]]; then
         local staging
         staging=$(mktemp -d "$sources/.checkout-XXXXXX")
@@ -34,11 +34,20 @@ checkout() (
     printf '%s\n' "$dest"
 )
 
-# Older runs used the unsuffixed checkout for a host-staged transport.
-VERL_DEV_PLUGIN_DIR=$(checkout amazon-contributing/upstream-to-verl-hardware-plugin \
-    a6706bd3f8b249f493cc90f280c2f396e45b7ab9 -direct)
-VERL_DEV_TORCHTITAN_DIR=$(checkout czkkkkkk/torchtitan-neuron 272a4ff1ab77e2c42e80995c95d8ce761c2ea197)
-VERL_DEV_VLLM_DIR=$(checkout czkkkkkk/vllm-neuron 38ecd0e31db2bfd39ff2c234079277e36d5ace07)
+# Use the same source revisions as the packages checked when the image was built.
+manifest=$(docker run --rm --entrypoint cat "$VERL_DEV_IMAGE" /opt/verl/source-revisions.txt)
+revision() {
+    local sha
+    sha=$(awk -v name="$1" '$1 == name { print $2 }' <<< "$manifest")
+    [[ $sha =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid revision for $1 in $VERL_DEV_IMAGE" >&2; return 1; }
+    printf '%s\n' "$sha"
+}
+plugin_sha=$(revision verl-hardware-plugin)
+titan_sha=$(revision torchtitan-neuron)
+vllm_sha=$(revision vllm-neuron)
+VERL_DEV_PLUGIN_DIR=$(checkout czkkkkkk/upstream-to-verl-hardware-plugin "$plugin_sha")
+VERL_DEV_TORCHTITAN_DIR=$(checkout czkkkkkk/torchtitan-neuron "$titan_sha")
+VERL_DEV_VLLM_DIR=$(checkout czkkkkkk/vllm-neuron "$vllm_sha")
 export VERL_DEV_PLUGIN_DIR VERL_DEV_TORCHTITAN_DIR VERL_DEV_VLLM_DIR
 export VERL_DEV_NEURON_DEVICE_COUNT=16
 export VERL_DEV_CONTAINER=${VERL_DEV_CONTAINER:-${VERL_DEV_IMAGE//[!a-zA-Z0-9_.-]/-}-rl-gsm8k-direct}
@@ -49,13 +58,17 @@ if [[ ${1:-} == --prepare ]]; then
     exec "${dev[@]}" bash "$train" --prepare
 fi
 
-run_dir=$(mktemp -d "$VERL_DEV_STORAGE/runs/gsm8k-qwen3-8b-direct-$(date -u +%Y%m%d-%H%M%S)-XXXXXX")
+cp_size=${CONTEXT_PARALLEL_SIZE:-1}
+case "$cp_size" in 1|2) ;; *) echo 'CONTEXT_PARALLEL_SIZE must be 1 or 2' >&2; exit 2 ;; esac
+train_args=()
+if [[ ${1:-} == --verify ]]; then train_args+=(--verify); fi
+run_dir=$(mktemp -d "$VERL_DEV_STORAGE/runs/gsm8k-qwen3-8b-direct-cp${cp_size}-$(date -u +%Y%m%d-%H%M%S)-XXXXXX")
 echo "Run directory: $run_dir"
 echo 'Checking direct NIXL weight transfer between two Trainium cores.'
 "${dev[@]}" env RUN_NEURON_NIXL_TESTS=1 OMP_NUM_THREADS=2 python -m pytest -q -s \
     /opt/verl/sources/verl-hardware-plugin/tests/accelerators/neuron/test_nixl_hardware.py \
     |& tee "$run_dir/transport.log"
-"${dev[@]}" env RUN_DIR="/runs/${run_dir##*/}" bash "$train"
+"${dev[@]}" env RUN_DIR="/runs/${run_dir##*/}" CONTEXT_PARALLEL_SIZE="$cp_size" bash "$train" "${train_args[@]}"
 python3 "$recipe/timings.py" "$run_dir/train.log" > "$run_dir/timings.csv.tmp"
 mv "$run_dir/timings.csv.tmp" "$run_dir/timings.csv"
 echo "Timings: $run_dir/timings.csv"
