@@ -57,7 +57,7 @@ print(f"Checked shared libraries for {checked} Neuron compiler binaries.")
 PY
 
 # Immutable public source snapshots.
-ARG PLUGIN_REVISION=810344546b6cff2699b7af0d300ba08a3a0b17f6
+ARG PLUGIN_REVISION=a516a19df87d7a52a3566a4fdd067fa4ba790034
 ARG TORCHTITAN_REVISION=98afedf244786dbf8696ae47d7c0fe4ab37f1edf
 ARG VLLM_NEURON_REVISION=3337166f7eedc3be0e6b004abc5955719200147c
 RUN <<'BASH'
