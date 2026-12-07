@@ -12,7 +12,6 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.14 /uv /uvx /usr/local/bin/
 ENV UV_PYTHON_INSTALL_DIR=/opt/verl/python \
     UV_LINK_MODE=copy \
     VIRTUAL_ENV=/opt/verl/venv \
-    VERL_NEURON_ROLLOUT_PYTHON=/opt/verl/rollout/bin/python \
     VERL_NEURON_PYTHON=/opt/verl/venv/bin/python \
     PLUGIN_DIR=/opt/verl/sources/verl-hardware-plugin \
     PATH=/opt/verl/venv/bin:/opt/aws/neuron/bin:/opt/amazon/efa/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
@@ -80,13 +79,10 @@ COPY docker/check_sdk.py /opt/verl/build/
 USER ubuntu
 RUN <<'BASH'
 set -euo pipefail
-for python in "$VERL_NEURON_PYTHON" "$VERL_NEURON_ROLLOUT_PYTHON"; do
-    uv pip install --python "$python" --no-deps --no-build-isolation \
-        -e /opt/verl/sources/torchtitan-neuron -e /opt/verl/sources/vllm-neuron -e "$PLUGIN_DIR"
-done
+uv pip install --python "$VERL_NEURON_PYTHON" --no-deps --no-build-isolation \
+    -e /opt/verl/sources/torchtitan-neuron -e /opt/verl/sources/vllm-neuron -e "$PLUGIN_DIR"
 "$VERL_NEURON_PYTHON" /opt/verl/build/check_sdk.py both
 uv pip freeze --python "$VERL_NEURON_PYTHON" > /opt/verl/installed-packages.txt
-uv pip freeze --python "$VERL_NEURON_ROLLOUT_PYTHON" > /opt/verl/rollout-installed-packages.txt
 BASH
 
 ENV RAY_DEDUP_LOGS=1 \

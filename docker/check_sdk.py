@@ -17,18 +17,12 @@ p.add_argument(
 )
 args = p.parse_args()
 if args.role == "both":
-    for interpreter, role in [("VERL_NEURON_PYTHON", "actor"), ("VERL_NEURON_ROLLOUT_PYTHON", "rollout")]:
-        python = Path(os.environ[interpreter])
-        command = [str(python), __file__, role]
+    # Each process loads its own Neuron runtime from the shared environment.
+    for role in ("actor", "rollout"):
+        command = [sys.executable, __file__, role]
         if args.hardware:
             command.append("--hardware")
-        environment = {
-            **os.environ,
-            "VIRTUAL_ENV": str(python.parent.parent),
-            "PATH": f"{python.parent}:{os.environ['PATH']}",
-            "LD_LIBRARY_PATH": f"{python.parent.parent / 'lib'}:{os.environ['LD_LIBRARY_PATH']}",
-        }
-        subprocess.run(command, env=environment, check=True)
+        subprocess.run(command, check=True)
     sys.exit(0)
 serving = args.role in {"rollout", "qwen-rollout"}
 
@@ -48,8 +42,8 @@ for name, pin in {
     "torchtitan-neuron": "0.2.2+neuron.2",
     "vllm-neuron": "0.32.0.1.3.0",
     "verl": "0.9.1",
-    "vllm": "0.32.0" if serving else "0.29.0",
-    "transformers": "5.17.0" if serving else "5.10.4",
+    "vllm": "0.32.0",
+    "transformers": "5.17.0",
 }.items():
     require(name, version(name), pin)
 for name, pin in {

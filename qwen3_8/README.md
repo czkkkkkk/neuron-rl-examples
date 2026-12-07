@@ -19,7 +19,7 @@ docker run --rm --device /dev/neuron0 "$QWEN_IMAGE"  # SDK pins, driver and a te
 docker run --rm "$QWEN_IMAGE" cat /opt/verl/source-revisions.txt
 ```
 
-The shared image uses PyTorch 2.13. The actor and controller run verl 0.9.1 with Transformers 5.10.4. The serving interpreter runs vLLM 0.32.0 with Transformers 5.17.0. Both interpreters load the TorchTitan-Neuron, vLLM-Neuron and verl hardware plugin revisions listed in `/opt/verl/source-revisions.txt`. The SDK provides the GDN kernels. If you already built the base for GSM8K, reuse that tag for `BASE_IMAGE`. [Shared Dockerfile](../Dockerfile)
+The controller, actor and rollout workers share one environment with PyTorch 2.13, verl 0.9.1, vLLM 0.32.0 and Transformers 5.17.0. The image records the TorchTitan-Neuron, vLLM-Neuron and verl hardware plugin revisions in `/opt/verl/source-revisions.txt`. The SDK provides the GDN kernels. If you already built the base for GSM8K, reuse that tag for `BASE_IMAGE`. [Transformers compatibility](../docker/README.md#python-dependency-compatibility)
 
 ## 2. Prepare the checkpoint and dataset
 

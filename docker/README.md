@@ -104,6 +104,25 @@ The build also checks package versions and native compiler shared-library
 dependencies. It downloads pinned source snapshots from public repositories;
 your local checkouts are mounted when you start the development container.
 
+### Python dependency compatibility
+
+All roles use `/opt/verl/venv/bin/python`. The training and rollout processes
+load their respective Neuron runtimes from that environment.
+
+| Package in the image | Declared Transformers requirement |
+| --- | --- |
+| verl 0.9.1 | `>=5.5.3,!=5.6.0,<5.11` |
+| vLLM 0.32.0 | `>=5.16.1,<5.20.0` |
+| vLLM-Neuron 0.32.0.1.3.0 | `<5.18.0` |
+| TorchTitan-Neuron 0.2.2+neuron.2 | No runtime Transformers constraint |
+
+The verl and vLLM ranges do not overlap. The image deliberately installs
+`transformers==5.17.0` with `--no-deps`, so a dependency checker will report a
+conflict with verl. End-to-end GRPO runs completed on Trainium2 with dense
+Qwen3-8B and Qwen3.8-27B at CP1 and CP2. Dense Qwen3-8B CP2 remains
+experimental because two parameter gradients exceeded the CP1 comparison
+tolerances. [Pinned packages](requirements.lock) · [Dense verification](../benchmarks/rl/README.md)
+
 ## 4. Start the container and open its shell
 
 **Host, in the same shell with `VERL_DEV_IMAGE` set:**
@@ -134,10 +153,7 @@ command -v python
 # Expected: /opt/verl/venv/bin/python
 ```
 
-The actor interpreter on `PATH` uses verl 0.9.1, Transformers 5.10.4 and vLLM 0.29.0.
-The rollout server and workers use `$VERL_NEURON_ROLLOUT_PYTHON` with Transformers
-5.17.0 and vLLM 0.32.0. Both environments use SDK 2.34 and import the same editable
-backend and plugin trees. The launcher mounts these host directories:
+The launcher mounts each host checkout at its editable installation path.
 
 | Host checkout | Container path |
 | --- | --- |
@@ -227,12 +243,10 @@ top-level packages change, refresh the editable installations.
 **Container:**
 
 ```bash
-for python in "$VERL_NEURON_PYTHON" "$VERL_NEURON_ROLLOUT_PYTHON"; do
-  uv pip install --python "$python" --no-deps --no-build-isolation \
-    -e /opt/verl/sources/torchtitan-neuron \
-    -e /opt/verl/sources/vllm-neuron \
-    -e /opt/verl/sources/verl-hardware-plugin
-done
+uv pip install --python "$VERL_NEURON_PYTHON" --no-deps --no-build-isolation \
+  -e /opt/verl/sources/torchtitan-neuron \
+  -e /opt/verl/sources/vllm-neuron \
+  -e /opt/verl/sources/verl-hardware-plugin
 ```
 
 Keep `--no-deps` for these installs: the pinned environment deliberately excludes

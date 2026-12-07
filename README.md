@@ -31,8 +31,12 @@ The development launcher mounts the sibling `torchtitan-neuron`, `vllm-neuron`,
 and `upstream-to-verl-hardware-plugin` Git checkouts at their editable-install
 paths. Code edits, branches, and commits persist in the host repositories.
 
-The environment is validated on Trainium2. Python and its dependencies are
-installed inside the Docker image.
+The controller, training actors, and rollout workers share one Python environment
+in the SDK 2.34 image. It pins `transformers==5.17.0`, which satisfies vLLM
+0.32.0 and vLLM-Neuron but conflicts with verl 0.9.1's declared `transformers<5.11`
+upper bound. We tested this combination end to end on Trainium2 with dense
+Qwen3-8B and Qwen3.8-27B, each with context parallelism disabled and enabled
+(CP1 and CP2). [Dependency details](docker/README.md#python-dependency-compatibility)
 
 ## Examples
 
