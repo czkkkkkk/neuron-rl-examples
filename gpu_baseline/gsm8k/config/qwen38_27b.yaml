@@ -2,7 +2,7 @@
 # 4 x 80 GB), 8 x TP1 vLLM replicas on the other.
 defaults:
   - ppo_trainer
-  - gsm8k_4k_base
+  - base
   - _self_
   - override model_engine: torchtitan
 

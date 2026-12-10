@@ -2,6 +2,6 @@
 !gsm8k/prepare_gsm8k.py
 !gpu_baseline/common/*.py
 !gpu_baseline/common/*.sh
-!gpu_baseline/common/*.yaml
-!gpu_baseline/qwen38_27b/ray_entry.sh
-!gpu_baseline/*/config/*.yaml
+!gpu_baseline/gsm8k/*.py
+!gpu_baseline/gsm8k/*.sh
+!gpu_baseline/gsm8k/config/*.yaml
