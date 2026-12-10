@@ -24,6 +24,6 @@ driver 570). From the repository root:
 
 ```bash
 export GPU_BASELINE_IMAGE="$USER-rl:gpu-baseline"
-docker build -f gpu_baseline/common/Dockerfile -t "$GPU_BASELINE_IMAGE" .
+docker build -f accuracy/common/Dockerfile -t "$GPU_BASELINE_IMAGE" .
 docker run --rm "$GPU_BASELINE_IMAGE"    # verifies the package pins
 ```

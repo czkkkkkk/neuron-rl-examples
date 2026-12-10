@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MODEL=8b|27b THINK=0|1 STEPS=50 bash gpu_baseline/gsm8k/launch.sh [Hydra overrides]
+# MODEL=8b|27b THINK=0|1 STEPS=50 bash accuracy/gsm8k/launch.sh [Hydra overrides]
 set -euo pipefail
 case "${MODEL:-}" in
     8b) model_name=Qwen3-8B; mask=0 ;;

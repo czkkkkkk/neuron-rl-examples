@@ -28,16 +28,16 @@ To select one model, also pass `-e MODELS=Qwen3-8B` or `-e MODELS=Qwen3.8-27B` t
 Set `GPU_BASELINE_IMAGE` and `WORK_PATH`, then choose the model explicitly from the repository root:
 
 ```bash
-MODEL=8b  bash gpu_baseline/gsm8k/launch.sh   # Docker on one 8-GPU node
-MODEL=27b bash gpu_baseline/gsm8k/launch.sh   # Slurm on two 8-GPU nodes
+MODEL=8b  bash accuracy/gsm8k/launch.sh   # Docker on one 8-GPU node
+MODEL=27b bash accuracy/gsm8k/launch.sh   # Slurm on two 8-GPU nodes
 ```
 
 Missing or invalid `MODEL` values fail before Docker or Slurm is invoked. `THINK` defaults to `0` and `STEPS`
 to `50`; use `THINK=1` for thinking mode. Trailing arguments are Hydra overrides and take precedence:
 
 ```bash
-MODEL=8b THINK=1 STEPS=2 bash gpu_baseline/gsm8k/launch.sh trainer.save_freq=2
-MODEL=27b THINK=1 STEPS=2 bash gpu_baseline/gsm8k/launch.sh trainer.save_freq=2
+MODEL=8b THINK=1 STEPS=2 bash accuracy/gsm8k/launch.sh trainer.save_freq=2
+MODEL=27b THINK=1 STEPS=2 bash accuracy/gsm8k/launch.sh trainer.save_freq=2
 ```
 
 The 8B command runs on the current GPU host. On a Slurm cluster, run it inside a one-node allocation.
@@ -68,14 +68,14 @@ docker run --rm -v "$base:/model:ro" -v "$WORK_PATH:/work" "$img" uv run --no-pr
   --model /model --think 0 --data /work/gsm8k_4k/test.parquet --inputs /work/eval/inputs-8b-think0.json
 docker run --rm -e CUDA_VISIBLE_DEVICES= -v "$run:/work" -v "$base:/base:ro" "$img" \
   uv run --no-project python common/export_dcp.py cuda /work/checkpoints/global_step_50/actor/step-50 /base /work/export
-bash gpu_baseline/gsm8k/eval.sh \
+bash accuracy/gsm8k/eval.sh \
   "8b-base-think0:$base:$WORK_PATH/eval/inputs-8b-think0.json:-:1:4" \
   "8b-step50-think0:$run/export:$WORK_PATH/eval/inputs-8b-think0.json:$(jq -r .policy_id $run/export/policy.json):1:4"
-uv run python gpu_baseline/gsm8k/score.py "$WORK_PATH/eval"
+uv run python accuracy/gsm8k/score.py "$WORK_PATH/eval"
 ```
 
 `score.py` reports the strict accuracy and a lenient one that also accepts the answer on the line after `####`;
-`uv run python gpu_baseline/gsm8k/curve.py <run dir>` prints a training curve in 10-step blocks.
+`uv run python accuracy/gsm8k/curve.py <run dir>` prints a training curve in 10-step blocks.
 
 ## Qwen3-8B
 
