@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # GPU baseline image shared by the Qwen3-8B and Qwen3.8-27B recipes: verl 0.9.1 with a TorchTitan actor and vLLM
-# rollout on CUDA. Build from the repository root: docker build -f gpu_baseline/common/Dockerfile -t <tag> .
+# rollout on CUDA. Build from the repository root: docker build -f accuracy/common/Dockerfile -t <tag> .
 FROM vllm/vllm-openai@sha256:c2914767605584b6d8f45686b82de173ecc99e781897aa3d0a66dacd72c51ae1
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
 RUN uv pip install --system --python python3 \
@@ -18,9 +18,9 @@ RUN mkdir -p /opt/titan /opt/qwen && \
 ENV PYTHONPATH=/opt/gpu_baseline/common:/opt/qwen:/opt/titan UV_CACHE_DIR=/tmp/uv-cache
 WORKDIR /opt/gpu_baseline
 COPY gsm8k/prepare_gsm8k.py /opt/verl/examples/gsm8k/prepare_gsm8k.py
-COPY gpu_baseline/common/*.py gpu_baseline/common/*.sh common/
-COPY gpu_baseline/gsm8k/*.py gpu_baseline/gsm8k/*.sh gsm8k/
-COPY gpu_baseline/gsm8k/config/*.yaml gsm8k/config/
+COPY accuracy/common/*.py accuracy/common/*.sh common/
+COPY accuracy/gsm8k/*.py accuracy/gsm8k/*.sh gsm8k/
+COPY accuracy/gsm8k/config/*.yaml gsm8k/config/
 RUN uv run --no-project python common/install_adapter.py && uv run --no-project python common/check.py
 ENTRYPOINT []
 CMD ["uv", "run", "--no-project", "python", "common/check.py"]

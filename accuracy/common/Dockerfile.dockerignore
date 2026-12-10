@@ -1,0 +1,7 @@
+**
+!gsm8k/prepare_gsm8k.py
+!accuracy/common/*.py
+!accuracy/common/*.sh
+!accuracy/gsm8k/*.py
+!accuracy/gsm8k/*.sh
+!accuracy/gsm8k/config/*.yaml

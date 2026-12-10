@@ -2,7 +2,7 @@
 # Held-out GSM8K on one 8-GPU node (vLLM), several evaluations in parallel. Each spec is
 #   name:model_dir:inputs_json:policy_id_or_-:tp:instances
 # and every instance scores its contiguous slice of the 1,319 frozen prompts on its own GPUs.
-#   bash gpu_baseline/gsm8k/eval.sh "gpu-8b-base-think0:$WORK_PATH/models/Qwen3-8B:$WORK_PATH/eval/inputs-8b-think0.json:-:1:8"
+#   bash accuracy/gsm8k/eval.sh "gpu-8b-base-think0:$WORK_PATH/models/Qwen3-8B:$WORK_PATH/eval/inputs-8b-think0.json:-:1:8"
 set -euo pipefail
 : "${GPU_BASELINE_IMAGE:?}" "${WORK_PATH:?}"
 read -ra docker <<< "${DOCKER:-docker}"
