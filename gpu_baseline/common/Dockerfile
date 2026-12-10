@@ -15,13 +15,12 @@ RUN mkdir -p /opt/titan /opt/qwen && \
       | tar -xz --strip-components=1 -C /opt/titan && \
     curl -fsSL --retry 3 https://codeload.github.com/amazon-contributing/upstream-to-verl-hardware-plugin/tar.gz/cfbdcf0c7c52f0fd783d7e0e86fa80f549aed378 \
       | tar -xz --strip-components=4 -C /opt/qwen upstream-to-verl-hardware-plugin-cfbdcf0c7c52f0fd783d7e0e86fa80f549aed378/verl_hardware_plugin/accelerators/neuron/engines
-ENV PYTHONPATH=/opt/gpu_baseline:/opt/qwen:/opt/titan
+ENV PYTHONPATH=/opt/gpu_baseline/common:/opt/qwen:/opt/titan UV_CACHE_DIR=/tmp/uv-cache
 WORKDIR /opt/gpu_baseline
 COPY gsm8k/prepare_gsm8k.py /opt/verl/examples/gsm8k/prepare_gsm8k.py
-COPY gpu_baseline/common/*.py gpu_baseline/common/*.sh gpu_baseline/qwen38_27b/ray_entry.sh ./
-COPY gpu_baseline/common/gsm8k_4k_base.yaml config/gsm8k_4k_base.yaml
-COPY gpu_baseline/qwen3_8b/config/gsm8k_4k.yaml config/qwen3_8b.yaml
-COPY gpu_baseline/qwen38_27b/config/gsm8k_4k.yaml config/qwen38_27b.yaml
-RUN python3 install_adapter.py && python3 check.py
+COPY gpu_baseline/common/*.py gpu_baseline/common/*.sh common/
+COPY gpu_baseline/gsm8k/*.py gpu_baseline/gsm8k/*.sh gsm8k/
+COPY gpu_baseline/gsm8k/config/*.yaml gsm8k/config/
+RUN uv run --no-project python common/install_adapter.py && uv run --no-project python common/check.py
 ENTRYPOINT []
-CMD ["python3", "check.py"]
+CMD ["uv", "run", "--no-project", "python", "common/check.py"]
