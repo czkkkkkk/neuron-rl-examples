@@ -126,19 +126,3 @@ Training reward (mean of the 64 sampled responses), response length and actor gr
 | off: length / grad norm | 369 / 0.32 | 430 / 0.36 | 390 / 0.17 | 374 / 0.26 | 376 / 0.26 |
 | on: reward | 0.903 | 0.948 | 0.964 | 0.969 | 0.956 |
 | on: length / grad norm | 347 / 0.47 | 373 / 0.37 | 299 / 0.83 | 245 / 0.17 | 281 / 0.46 |
-
-## Verification
-
-Run the GPU-free launcher tests from the repository root:
-
-```bash
-UV_CACHE_DIR=/tmp/gpu-gsm8k-uv uv run python -m unittest discover -s gpu_baseline/gsm8k/tests -v
-```
-
-These tests use command stubs and exercise Docker and the copied Slurm batch script, both node containers,
-model staging, argument forwarding, token masking, and launch failures. Full configuration comparison and
-image entry-point checks use the built image. Training verification requires the corresponding GPU nodes;
-the two-step commands above also save a smoke-test checkpoint without changing the default recipe.
-`tests/compare_configs.py` compares complete resolved configurations for both models, both thinking modes,
-and the default and smoke-test step counts. Run it in the image with the original image-layout config
-directory, the new config directory, and an output directory as its three positional arguments.
