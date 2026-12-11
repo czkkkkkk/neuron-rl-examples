@@ -13,14 +13,13 @@ set -euo pipefail
 : "${RAY_ADDRESS:?set RAY_ADDRESS to the running cluster}"
 : "${RUN_DIR:?set RUN_DIR to a shared run directory}"
 : "${MODEL_DIR:?set MODEL_DIR}"
-: "${DATA_DIR:?set DATA_DIR (train_hermes.parquet, val_hermes.parquet)}"
+: "${DATA_DIR:?set DATA_DIR to the directory that holds the data files named in the config}"
 # Not CONFIG_PATH / CONFIG_NAME: the image sets those to the GSM8K example for every container.
 NKIRL_CONFIG_PATH=${NKIRL_CONFIG_PATH:-/workspace/nkirl/config}
 NKIRL_CONFIG_NAME=${NKIRL_CONFIG_NAME:-neuron_nkirl_qwen3_32b}
 export RAY_ADDRESS RUN_DIR MODEL_DIR DATA_DIR
-# The paths are passed as explicit overrides below. The config's ${oc.env:...} defaults resolve in the
-# TaskRunner Ray actor, which inherits the container environment: the image sets MODEL_DIR and DATA_DIR
-# to the GSM8K example there.
+# The config's ${oc.env:...} paths resolve in the TaskRunner Ray actor, so MODEL_DIR and DATA_DIR are
+# forwarded to every Ray worker below.
 
 # The same controller settings as run_neuron.sh.
 export VERL_PLATFORM=aws TORCH_DEVICE_BACKEND_AUTOLOAD=0 VLLM_PLUGINS="" NEURON_RT_MAP_HBM=1 \
@@ -29,8 +28,6 @@ export VERL_PLATFORM=aws TORCH_DEVICE_BACKEND_AUTOLOAD=0 VLLM_PLUGINS="" NEURON_
 export NEURON_LOGICAL_NC_CONFIG=${NEURON_LOGICAL_NC_CONFIG:-2} OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
 : "${VERL_NEURON_PYTHON:?the image sets VERL_NEURON_PYTHON}"
 export NKI_COMPILE_CACHE_URL=${NKI_COMPILE_CACHE_URL:-/cache/nki}
-# Required by the actor's TP=8 x FSDP=8 layout (see the plugin's runtime.py).
-export VERL_NEURON_ACTOR_CORE_ORDER=${VERL_NEURON_ACTOR_CORE_ORDER-tp8_fsdp8}
 # Keep compiled graphs across containers; the default is /tmp.
 export TORCH_NEURONX_NEFF_CACHE_DIR=${TORCH_NEURONX_NEFF_CACHE_DIR:-/cache/neff}
 export TORCH_NEURONX_NEFF_LOCAL_CACHE_DIR=${TORCH_NEURONX_NEFF_LOCAL_CACHE_DIR:-/cache/neff_local}
@@ -40,7 +37,6 @@ export LD_LIBRARY_PATH="$(dirname "$VERL_NEURON_PYTHON")/../lib${LD_LIBRARY_PATH
 
 # Recipe outputs, all under RUN_DIR.
 export VERL_FILE_LOGGER_PATH=${VERL_FILE_LOGGER_PATH:-$RUN_DIR/metrics.jsonl}
-export NKIRL_PROFILER_TRACE_DIR=${NKIRL_PROFILER_TRACE_DIR:-$RUN_DIR/profiler_trace}
 export KERNEL_ARTIFACTS_DIR=${KERNEL_ARTIFACTS_DIR:-$RUN_DIR/kernels}
 export NKIRL_RESPONSE_DUMP_DIR=${NKIRL_RESPONSE_DUMP_DIR:-$RUN_DIR/generations}
 export NKIRL_DIR=${NKIRL_DIR:-$RUN_DIR}
@@ -49,24 +45,23 @@ export KERNEL_EXTRACT_STRATEGY=${KERNEL_EXTRACT_STRATEGY:-best_speedup} TEST_CON
 export NKIRL_REWARD_MODE=${NKIRL_REWARD_MODE:-speedup} NKIRL_SPEEDUP_MAX=${NKIRL_SPEEDUP_MAX:-2.0}
 export NKIRL_USE_JUDGE=${NKIRL_USE_JUDGE:-0} COPY_SIMILARITY_THRESHOLD=${COPY_SIMILARITY_THRESHOLD:-0.95}
 export NKIRL_DROP_INFRA_FAILURES=${NKIRL_DROP_INFRA_FAILURES:-1} NKIRL_INFRA_ABORT_THRESHOLD=${NKIRL_INFRA_ABORT_THRESHOLD:-0.3}
-export NKIRL_TOOL_FORMAT=${NKIRL_TOOL_FORMAT:-hermes}
 export PROFILER_TIMEOUT_SECONDS=${PROFILER_TIMEOUT_SECONDS:-600} PROFILER_MAX_PARALLEL_CHUNKS=${PROFILER_MAX_PARALLEL_CHUNKS:-4}
-mkdir -p "$RUN_DIR" "$NKIRL_PROFILER_TRACE_DIR" "$KERNEL_ARTIFACTS_DIR" "$NKIRL_RESPONSE_DUMP_DIR"
+mkdir -p "$RUN_DIR" "$KERNEL_ARTIFACTS_DIR" "$NKIRL_RESPONSE_DUMP_DIR"
 
-# A deployed profiler (https) needs SigV4 and refreshable credentials (see README.md).
+# A deployed profiler (https) needs SigV4 and refreshable credentials (see tools/aws_credential_process.py).
 : "${PROFILER_REMOTE_URL:?set PROFILER_REMOTE_URL to the profiler service}"
 if [ "${PROFILER_REMOTE_AUTH_MODE:-}" = sigv4 ]; then
     : "${PROFILER_REMOTE_AUTH_REGION:?set PROFILER_REMOTE_AUTH_REGION for SigV4}"
-    : "${AWS_CONFIG_FILE:?set AWS_CONFIG_FILE to a profile whose credential_process is nkirl/aws_credential_process.py}"
-    version=$("$VERL_NEURON_PYTHON" /workspace/nkirl/sigv4_get.py "${PROFILER_REMOTE_URL%/}/version" "$PROFILER_REMOTE_AUTH_REGION") \
+    : "${AWS_CONFIG_FILE:?set AWS_CONFIG_FILE to a profile whose credential_process is nkirl/tools/aws_credential_process.py}"
+    version=$("$VERL_NEURON_PYTHON" /workspace/nkirl/tools/sigv4_get.py "${PROFILER_REMOTE_URL%/}/version" "$PROFILER_REMOTE_AUTH_REGION") \
         || { echo "${PROFILER_REMOTE_URL}/version is not reachable with SigV4 (credentials, region?)" >&2; exit 1; }
 else
     version=$(curl -fsS -m 20 "${PROFILER_REMOTE_URL%/}/version") || { echo "${PROFILER_REMOTE_URL}/version is not reachable" >&2; exit 1; }
 fi
 echo "profiler_version $(date +%s) ${version}"
 
-# Every Ray worker: the plugin's runtime env, plus PYTHONPATH (the tool is imported by dotted path) and
-# the recipe settings above.
+# Every Ray worker: the plugin's runtime env, plus PYTHONPATH (the tool is imported by dotted path), the
+# recipe settings above and the variables named in RAY_FORWARD_ENV (space separated).
 mapfile -t overrides < <("$VERL_NEURON_PYTHON" - <<'PY'
 import json, os, sys
 from contextlib import redirect_stdout
@@ -76,13 +71,15 @@ with redirect_stdout(sys.stderr):
 env = dict(runtime["env_vars"])
 env["PYTHONPATH"] = os.pathsep.join(p for p in ("/workspace", os.environ.get("PYTHONPATH", "")) if p)
 for name in (
-    "VERL_FILE_LOGGER_PATH", "NKIRL_PROFILER_TRACE_DIR", "KERNEL_ARTIFACTS_DIR", "NKIRL_RESPONSE_DUMP_DIR", "NKIRL_DIR",
+    "VERL_FILE_LOGGER_PATH", "KERNEL_ARTIFACTS_DIR", "NKIRL_RESPONSE_DUMP_DIR", "NKIRL_DIR",
     "KERNEL_EXTRACT_STRATEGY", "TEST_CONFIG_MODE", "NKIRL_REWARD_MODE", "NKIRL_SPEEDUP_MAX", "NKIRL_USE_JUDGE",
     "COPY_SIMILARITY_THRESHOLD", "NKIRL_DROP_INFRA_FAILURES", "NKIRL_INFRA_ABORT_THRESHOLD", "NKIRL_TOOL_FORMAT",
     "PROFILER_REMOTE_URL", "PROFILER_TIMEOUT_SECONDS", "PROFILER_MAX_PARALLEL_CHUNKS", "PROFILER_REMOTE_AUTH_MODE",
     "PROFILER_REMOTE_AUTH_REGION", "AWS_CONFIG_FILE", "NKI_COMPILE_CACHE_URL", "TOKENIZERS_PARALLELISM",
+    "MODEL_DIR", "DATA_DIR",
     "TORCH_NEURONX_NEFF_CACHE_DIR", "TORCH_NEURONX_NEFF_LOCAL_CACHE_DIR", "VERL_NEURON_MEMORY_SNAPSHOT_DIR",
     "VERL_NEURON_ACTOR_CORE_ORDER", "TORCH_NEURONX_NEFF_CACHE_LOCK_TIMEOUT",
+    *os.environ.get("RAY_FORWARD_ENV", "").split(),
 ):
     if os.environ.get(name):
         env[name] = os.environ[name]
@@ -94,7 +91,4 @@ PY
 
 cd "$RUN_DIR"
 "$VERL_NEURON_PYTHON" -m verl.trainer.main_ppo --config-path "$NKIRL_CONFIG_PATH" --config-name "$NKIRL_CONFIG_NAME" \
-    trainer.default_local_dir="$RUN_DIR/checkpoints" "${overrides[@]}" \
-    actor_rollout_ref.model.path="$MODEL_DIR" \
-    data.train_files="$DATA_DIR/train_hermes.parquet" data.val_files="$DATA_DIR/val_hermes.parquet" \
-    "$@" 2>&1 | tee "$RUN_DIR/train.log"
+    trainer.default_local_dir="$RUN_DIR/checkpoints" "${overrides[@]}" "$@" 2>&1 | tee "$RUN_DIR/train.log"

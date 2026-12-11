@@ -16,7 +16,7 @@
 # Change either, or set format=hermes (which renders arguments as JSON), and the reward finds no
 # verified kernels: KERNEL_EXTRACT_STRATEGY=best_speedup then silently degrades to "the last block".
 tools:
-  - class_name: "nkirl.nkirl_tool.ProfileKernelTool"
+  - class_name: "nkirl.reward.nkirl_tool.ProfileKernelTool"
     config:
       type: native
       # Concurrent profile requests per agent-loop worker process. This bounds how many rollouts in

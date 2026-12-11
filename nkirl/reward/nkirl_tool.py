@@ -37,8 +37,9 @@ Two consequences worth knowing. The endpoint must be selected with ``PROFILER_RE
 the ``PROFILING_SERVER_URL`` + ``PROFILER_BASE_PORT`` tunnel knobs: only the former folds
 ``get_inputs`` into ``src_code`` and switches the request to beta4, and without that every request
 fails ``InputSpecError``. And the service's toolchain must match this box's ``nki`` / ``neuronx-cc``,
-because the measured on-device time is toolchain-bound — the same seed kernels profile ~1.9x apart
-between two compiler vintages, so a mismatch silently invalidates every baseline in the dataset.
+because the measured on-device time is toolchain-bound — the same seed kernel can profile at a
+different speed with another compiler version, so a mismatch silently invalidates every baseline in the
+dataset.
 """
 
 from __future__ import annotations
@@ -58,8 +59,8 @@ logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
 
 __all__ = ["ProfileKernelTool"]
 
-from nkirl import nki_reward_profiler_local as _reward_core  # noqa: E402
-from nkirl.nki_reward_profiler_local import (  # noqa: E402
+from nkirl.reward import nki_reward_profiler_local as _reward_core  # noqa: E402
+from nkirl.reward.nki_reward_profiler_local import (  # noqa: E402
     _TOOL_OK_PREFIX,
     _baseline_cache_get,
     _baseline_cache_put,
@@ -69,15 +70,9 @@ from nkirl.nki_reward_profiler_local import (  # noqa: E402
     select_test_config_for_rollout,
 )
 
-from nkirl import profiler_trace  # noqa: E402
-
-# NKIRL_PROFILER_TRACE_DIR set: every profiler request is timed (profiler_trace.py). Unset: no change.
-send_batch_profiler_request = profiler_trace.tool_sender(_reward_core, "tool")
-# This module is imported in the agent-loop workers, which are the processes that call the rollout servers.
-profiler_trace.install_generation_trace()
-_send_baseline_request = profiler_trace.with_caller(
-    getattr(_reward_core, "_nkirl_send_original", _reward_core.send_batch_profiler_request), "tool_baseline"
-)
+# Module-level names, so that a benchmark can wrap the kernel and the baseline requests separately.
+send_batch_profiler_request = _reward_core.send_batch_profiler_request
+_send_baseline_request = _reward_core.send_batch_profiler_request
 
 assert _TOOL_OK_PREFIX == "Kernel is correct", (
     f"the reward's verified-call prefix changed to {_TOOL_OK_PREFIX!r}; the observation text this "
@@ -130,7 +125,7 @@ class ProfileKernelTool(BaseTool):
         ``{"create_kwargs": ...}``, ``seed_kernel`` was absent, and every call returned "Kernel
         compiles, but the profiling context is missing" — a *valid-looking* observation. The tool
         fired, the model got a tool_response, `has_tool_call` was true, and no profiling happened at
-        all. See nkirl/README.md, "Contracts that fail silently".
+        all.
         """
         if instance_id is None:
             instance_id = str(uuid4())

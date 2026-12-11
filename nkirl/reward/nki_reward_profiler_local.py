@@ -1,5 +1,9 @@
-# Vendored from NKIRL (src/nki_reward_profiler_local.py) at commit 9e59523, unmodified below this header,
-# so this recipe needs no other repository. Update it by copying the file again; do not edit it here.
+# Vendored from NKIRL (src/nki_reward_profiler_local.py) at commit 9e59523, so this recipe needs no other
+# repository. Local changes, to send upstream; keep them when you copy the file again:
+#   - _stop_ray_driver: the infra-abort breaker stops the Ray driver, so a verl run fails instead of
+#     waiting for ever on the reward worker that the breaker exits.
+#   - _sci: accuracy details format a server metric that arrives as a string (for example "nan")
+#     without raising; before, the error counted as a profiler infra failure.
 """
 NKI Kernel Profiler-based Reward Function (v2).
 
@@ -175,6 +179,7 @@ import math
 import os
 import random
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -357,7 +362,7 @@ MAX_RETRY_ROUNDS = int(os.environ.get("PROFILER_MAX_RETRY_ROUNDS", "1"))
 # kernel is fine, the fleet is just saturated for a moment. Counting it as an
 # infra failure lets a transient load spike (e.g. an eval burst tripling the
 # profiler load) push the rolling infra-rate over NKIRL_INFRA_ABORT_THRESHOLD and
-# self-kill the run — exactly how job 732 died. NKIRL_PROFILER_503_SOFT=1 turns on
+# self-kill the run. NKIRL_PROFILER_503_SOFT=1 turns on
 # option (A): (1) back off and re-submit a capacity-503 on a FRESH worker (so most
 # resolve to a real profile with no throughput loss), and (2) if it STILL fails
 # after the retries, EXCLUDE it from the infra-abort window (so backpressure can't
@@ -484,13 +489,46 @@ def _record_infra_outcomes(final_results: List[Dict[str, Any]]) -> None:
     _abort_job_infra(rate, n)
 
 
+def _stop_ray_driver() -> bool:
+    """SIGTERM the driver of this process's Ray job. Ray then stops every actor of the job.
+
+    Exiting one Ray worker is not enough: verl's agent loop waits on its queue and does not
+    notice a dead reward worker, so the job hangs instead of failing."""
+    try:
+        import ray
+        from ray._private.state import jobs
+        from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
+
+        if not ray.is_initialized():
+            return False
+        job_id = ray.get_runtime_context().get_job_id()
+        driver = next((j for j in jobs() if j["JobID"] == job_id and not j["IsDead"]), None)
+        if driver is None:
+            return False
+        node = next(
+            n["NodeID"] for n in ray.nodes() if n["Alive"] and n["NodeManagerAddress"] == driver["DriverIPAddress"]
+        )
+
+        @ray.remote(num_cpus=0)
+        def _terminate(pid: int) -> None:
+            os.kill(pid, signal.SIGTERM)
+
+        strategy = NodeAffinitySchedulingStrategy(node, soft=False)
+        ray.get(_terminate.options(scheduling_strategy=strategy).remote(driver["DriverPid"]), timeout=60)
+        return True
+    except Exception as e:
+        logger.error(f"[NKIRL_INFRA_ABORT] could not stop the Ray driver ({e})")
+        return False
+
+
 def _abort_job_infra(rate: float, window_n: int) -> None:
     """Loudly terminate the training job because the profiler backend is dead.
 
     Metric hooks (nkirl_metrics) wrap their bodies in try/except and swallow
     exceptions, so raising from the reward path would NOT stop training — we must
-    kill the process tree. Best-effort `scancel` of our own Slurm job (so sibling
-    ranks/actors also die and the allocation frees), then a guaranteed os._exit."""
+    kill the process tree. Stop the Ray driver (so all actors of the job die), then a
+    best-effort `scancel` of our own Slurm job (so the allocation frees), then a
+    guaranteed os._exit."""
     job = os.environ.get("SLURM_JOB_ID", "").strip()
     msg = (
         f"[NKIRL_INFRA_ABORT] profiler infra-failure rate {rate:.1%} over the last "
@@ -511,6 +549,8 @@ def _abort_job_infra(rate: float, window_n: int) -> None:
                 f.write(msg + "\n")
         except Exception:
             pass
+    if _stop_ray_driver():
+        logger.error("[NKIRL_INFRA_ABORT] sent SIGTERM to the Ray driver")
     # Kill the whole Slurm allocation if we can (so the driver + all ranks exit,
     # not just this reward worker). Best-effort: the container may lack a slurm
     # client, in which case os._exit below still tears down this process and slime's
@@ -1591,7 +1631,7 @@ async def _profile_single_kernel_local(
     # reward, in-rollout tool feedback, dataset build). The remote profiler resolves
     # get_inputs ONLY from src_code and is a beta4 backend, so remote-correctness is
     # normalized HERE, not at each call site — a site that forgot it (nkirl_generate)
-    # is exactly what broke run 606. Callers pass kernel-only src_code + initial_code;
+    # fails every remote request. Callers pass kernel-only src_code + initial_code;
     # a caller that already pre-folded (create_rl reconstructs kernel+benchmark) is
     # detected by the get_inputs guard and left as-is, so its request is unchanged.
     #
@@ -1959,6 +1999,14 @@ def _json_safe_metrics(pr: Dict[str, Any]) -> str:
         return "{}"
 
 
+def _sci(value) -> str:
+    """The server may send a metric as a string (for example "nan"); format it without raising."""
+    try:
+        return f"{float(value):.6e}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
 def _local_response_to_reward_format(response: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize the profiler's raw HTTP response into the dict shape that
     the reward path expects.
@@ -2024,9 +2072,9 @@ def _local_response_to_reward_format(response: Dict[str, Any]) -> Dict[str, Any]
             if failure_count:
                 details.append(f"failure_count={failure_count}")
             if l2_err is not None:
-                details.append(f"l2_error={l2_err:.6e}")
+                details.append(f"l2_error={_sci(l2_err)}")
             if max_abs is not None:
-                details.append(f"max_abs_error={max_abs:.6e}")
+                details.append(f"max_abs_error={_sci(max_abs)}")
             error = f"accuracy error: {'; '.join(details)}" if details else "accuracy error: correctness check failed"
 
     # Latency = on-device kernel time ONLY (from the NTFF trace). No p50/mean
@@ -3883,13 +3931,13 @@ def compute_score_batch(
         )
         # The remote profiler backend is a beta4 backend: a beta3 reward request
         # trips InputSpecError + NKIFrontend.compile signature skew and profiles as
-        # ~all-COMPILE_FAILED (see run 604). v2 sets nki_version=beta4 +
+        # ~all-COMPILE_FAILED. v2 sets nki_version=beta4 +
         # server_default_tolerance=True (matching the frontend the corpus was
         # validated on) then defers to the same transport. Local trn2 workers are
         # beta3-compatible, so keep v1 there unchanged (reward parity).
         if PROFILER_REMOTE_URL:
             # Grep-able proof of which reward dispatch path actually ran (line-number
-            # forensics are the only alternative — see run 605). Confirms remote =
+            # forensics are the only alternative). Confirms remote =
             # v2/beta4 request + get_inputs folded into src_code.
             logger.info(
                 f"[NKIRL_VERIFY] component=profiler_dispatch applied=remote "

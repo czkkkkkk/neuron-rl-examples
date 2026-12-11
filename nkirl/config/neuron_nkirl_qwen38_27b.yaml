@@ -1,0 +1,145 @@
+# NKIRL with Qwen3.8-27B on 8 Trainium2 nodes: 1 actor node (64 cores, TorchTitan) and 7 rollout nodes
+# (56 vLLM-Neuron Model Runner V2 replicas at TP=8), with the v1 separate_async trainer and NIXL weight sync.
+#
+# The same recipe as neuron_nkirl_qwen3_32b.yaml, except:
+#   * Qwen3.8 has 4 KV heads, so the actor uses TP=4 x FSDP=16 with the default core order;
+#   * Qwen3.8 emits Qwen3-Coder XML tool calls, so it reads the original data files and needs no rewrite;
+#   * the V2 rollout needs an explicit top_k and the actor's log probabilities, and prefills in 4,096-token chunks.
+# Run it with the qwen3_8 image (qwen3_8/Dockerfile): the trainer needs its NKI Library GDN backward kernel.
+defaults:
+  - ppo_trainer
+  - override model_engine: torchtitan
+  - _self_
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+data:
+  train_files: ${oc.env:DATA_DIR}/train.parquet
+  val_files: ${oc.env:DATA_DIR}/val.parquet
+  prompt_key: prompt
+  train_batch_size: 64
+  max_prompt_length: 6144
+  max_response_length: 10240
+  shuffle: false
+  truncation: error
+  filter_overlong_prompts: true
+  return_raw_chat: true
+  dataloader_num_workers: 0
+  apply_chat_template_kwargs:
+    enable_thinking: false
+
+algorithm:
+  adv_estimator: grpo
+  use_kl_in_reward: false
+
+actor_rollout_ref:
+  hybrid_engine: false
+  model:
+    path: ${oc.env:MODEL_DIR}
+    use_remove_padding: false
+    use_fused_kernels: false
+  actor:
+    ppo_mini_batch_size: 16
+    ppo_micro_batch_size_per_gpu: 1
+    use_dynamic_bsz: false
+    use_kl_loss: false
+    entropy_coeff: 0.0
+    clip_ratio_low: 0.2
+    clip_ratio_high: 0.28
+    optim:
+      lr: 1.0e-6
+    torchtitan:
+      _target_: verl_hardware_plugin.accelerators.neuron.engines.config.NeuronTorchtitanEngineConfig
+      attn_type: sdpa
+      spmd_backend: default
+      dtype: bfloat16
+      use_remove_padding: false
+      activation_checkpoint: full
+      max_seq_len: 16384
+      tensor_parallel_size: 4
+      data_parallel_size: 1
+      data_parallel_replicate_size: 1
+      data_parallel_shard_size: 16
+      param_offload: false
+      optimizer_offload: true
+  rollout:
+    name: vllm
+    nnodes: 7
+    n_gpus_per_node: 64
+    tensor_model_parallel_size: 8
+    dtype: bfloat16
+    load_format: auto
+    n: 8
+    temperature: 1.0
+    # The V2 device sampler considers at most 256 candidates.
+    top_k: 256
+    top_p: 1.0
+    prompt_length: 6144
+    response_length: 10240
+    max_model_len: 16384
+    # One TP=8 replica cannot load a 16,384-token prefill graph beside its weights; prefill in chunks.
+    max_num_batched_tokens: 4096
+    max_num_seqs: 8
+    calculate_log_probs: false
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    enable_sleep_mode: false
+    free_cache_engine: false
+    enable_prefix_caching: false
+    enable_chunked_prefill: true
+    engine_kwargs:
+      vllm:
+        logprobs_mode: raw_logprobs
+        additional_config:
+          neuron_config:
+            num_batched_tokens_buckets: [4096]
+            num_seqs_buckets: [1, 2, 4, 8]
+    multi_turn:
+      enable: true
+      max_assistant_turns: 3
+      max_user_turns: 3
+      max_parallel_calls: 1
+      max_tool_response_length: 2048
+      tool_config_path: /workspace/nkirl/config/profile_kernel_tool.yaml
+      format: qwen3_coder
+    checkpoint_engine:
+      backend: neuron_nixl
+      custom_backend_module: verl_hardware_plugin.accelerators.neuron.weight_sync.checkpoint_engine
+      update_weights_bucket_megabytes: 512
+      engine_kwargs:
+        neuron_nixl:
+          timeout_s: 7200  # covers a whole sync, including the first sync's graph compiles
+
+reward:
+  custom_reward_function:
+    path: /workspace/nkirl/reward/nkirl_reward.py
+    name: compute_score
+
+trainer:
+  device: neuron
+  use_v1: true
+  nnodes: 1
+  n_gpus_per_node: 64
+  total_epochs: 1
+  total_training_steps: 4
+  project_name: neuron_nkirl
+  experiment_name: qwen38_27b
+  logger: [console, file]
+  val_before_train: false
+  test_freq: -1
+  save_freq: -1
+  resume_mode: disable
+  v1:
+    trainer_mode: separate_async
+    separate_async:
+      # train_batch_size / ppo_mini_batch_size
+      parameter_sync_step: 4
+      num_warmup_batches: 1
+
+ray_kwargs:
+  ray_init:
+    runtime_env:
+      env_vars:
+        NKIRL_TOOL_FORMAT: qwen3_coder

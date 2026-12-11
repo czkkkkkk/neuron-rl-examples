@@ -59,7 +59,7 @@ actor_rollout_ref:
       activation_checkpoint: full
       # prompt + response; a multiple of 512.
       max_seq_len: 16384
-      # TP=8 x FSDP=8 needs VERL_NEURON_ACTOR_CORE_ORDER=tp8_fsdp8 (set by run_nkirl.sh).
+      # TP=8 x FSDP=8 needs VERL_NEURON_ACTOR_CORE_ORDER=tp8_fsdp8 (set under ray_kwargs below).
       tensor_parallel_size: 8
       data_parallel_size: 1
       data_parallel_replicate_size: 1
@@ -99,7 +99,7 @@ actor_rollout_ref:
       max_tool_response_length: 2048
       tool_config_path: /workspace/nkirl/config/profile_kernel_tool.yaml
       # General Qwen3 emits Hermes JSON tool calls; nkirl_reward.py rewrites them to the XML form the
-      # scoring core reads (NKIRL_TOOL_FORMAT=hermes).
+      # scoring core reads (NKIRL_TOOL_FORMAT=hermes below).
       format: hermes
     checkpoint_engine:
       backend: neuron_nixl
@@ -108,11 +108,10 @@ actor_rollout_ref:
       engine_kwargs:
         neuron_nixl:
           timeout_s: 7200  # covers a whole sync, including the first sync's graph compiles
-          whole_params: true
 
 reward:
   custom_reward_function:
-    path: /workspace/nkirl/nkirl_reward.py
+    path: /workspace/nkirl/reward/nkirl_reward.py
     name: compute_score
 
 trainer:
@@ -135,3 +134,10 @@ trainer:
       # train_batch_size / ppo_mini_batch_size
       parameter_sync_step: 4
       num_warmup_batches: 1
+
+ray_kwargs:
+  ray_init:
+    runtime_env:
+      env_vars:
+        VERL_NEURON_ACTOR_CORE_ORDER: tp8_fsdp8
+        NKIRL_TOOL_FORMAT: hermes
