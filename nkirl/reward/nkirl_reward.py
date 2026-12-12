@@ -4,7 +4,7 @@
 
 Wiring (verl 0.9.1, v1 trainer):
 
-    reward.custom_reward_function.path=/workspace/nkirl/nkirl_reward.py
+    reward.custom_reward_function.path=/workspace/nkirl/reward/nkirl_reward.py
     reward.custom_reward_function.name=compute_score
 
 NOT the top-level ``custom_reward_function`` key, which the reward loop only migrates for backward
@@ -51,13 +51,8 @@ logger = logging.getLogger(__name__)
 
 __all__ = ["compute_score"]
 
-from nkirl import nki_reward_profiler_local as _reward_core  # noqa: E402
-from nkirl.nki_reward_profiler_local import compute_score_batch  # noqa: E402
-
-from nkirl import profiler_trace  # noqa: E402
-
-# NKIRL_PROFILER_TRACE_DIR set: the reward's re-profiles are timed (profiler_trace.py). Unset: no change.
-profiler_trace.install(_reward_core)
+from nkirl.reward import nki_reward_profiler_local as _reward_core  # noqa: E402
+from nkirl.reward.nki_reward_profiler_local import compute_score_batch  # noqa: E402
 
 #: Fields the reward returns that verl aggregates into run metrics. Scalars only: verl builds a
 #: numpy array per key, so a dict or a list here would break the aggregation for the whole batch.

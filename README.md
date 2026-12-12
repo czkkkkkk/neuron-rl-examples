@@ -53,6 +53,8 @@ instructions for a longer run with evaluation.
 
 The standalone text-training benchmark compares TP, CP and DP sharding on 64 logical NeuronCores. [Qwen3.8 benchmark](benchmarks/training/README.md)
 
+The NKIRL benchmark runs the NKIRL recipe with per-call tracing, per-node telemetry and optional NRT profiles, and reports step time, OTPS, MFU and MBU of training and rollout. [NKIRL benchmark](benchmarks/nki-rl/README.md)
+
 ## Repository layout
 
 - [Dockerfile](Dockerfile) and [docker/](docker/README.md): shared environment,
