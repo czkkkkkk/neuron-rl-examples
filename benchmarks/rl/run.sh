@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-usage() { echo "Usage: VERL_DEV_IMAGE=<gsm8k-image> $0 [--prepare|--direct|--verify]"; }
+usage() { echo "Usage: VERL_DEV_IMAGE=<gsm8k-image> $0 [--prepare|--direct|--verify|--staleness|--staleness-probe]"; }
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    ''|--prepare|--direct|--verify) ;;
+    ''|--prepare|--direct|--verify|--staleness|--staleness-probe) ;;
     *) usage >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then usage >&2; exit 2; fi
@@ -54,6 +54,16 @@ export VERL_DEV_CONTAINER=${VERL_DEV_CONTAINER:-${VERL_DEV_IMAGE//[!a-zA-Z0-9_.-
 
 dev=(bash "$root/docker/dev.sh")
 train=/workspace/benchmarks/rl/train.sh
+case "${1:-}" in
+    --staleness|--staleness-probe)
+        study=$(mktemp -d "$VERL_DEV_STORAGE/runs/gsm8k${1#-}-XXXXXXXX")
+        echo "Study directory: $study"
+        exec "${dev[@]}" env "STUDY_DIR=/runs/${study##*/}" \
+            "ACTOR_MICROBATCH=${ACTOR_MICROBATCH:-1}" "LOGPROB_MICROBATCH=${LOGPROB_MICROBATCH:-1}" \
+            "ROLLOUT_MAX_SEQS=${ROLLOUT_MAX_SEQS:-8}" \
+            bash /workspace/accuracy/gsm8k/staleness_trn2.sh "$1"
+        ;;
+esac
 if [[ ${1:-} == --prepare ]]; then
     exec "${dev[@]}" bash "$train" --prepare
 fi

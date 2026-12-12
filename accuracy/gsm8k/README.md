@@ -4,10 +4,12 @@ Qwen3-8B and Qwen3.8-27B (text) share one GRPO recipe and use separate GPU layou
 Build the [shared GPU image](../README.md#image) before preparing data or launching training.
 
 Both models run verl 0.9.1 `separate_async` GRPO with a TorchTitan actor, vLLM rollouts and NCCL weight sync. The recipe
-([shared base](config/base.yaml)) uses a 4,096-token frame (512 prompt + 3,584 response), 16 prompts × 4
+([shared workload](config/workload_4k.yaml)) uses a 4,096-token frame (512 prompt + 3,584 response), 16 prompts × 4
 responses per step, temperature 1 with top-k 256 (the Trainium device sampler's cap), AdamW lr 1e-6 decaying
 linearly to 0, no KL, verl's strict GSM8K reward and a fixed data order. Held-out evaluation decodes all 1,319 test
 questions greedily from frozen prompt token IDs with a 3,584-token cap.
+
+The [Qwen3-8B staleness recipe](STALENESS.md) runs the four asynchronous rollout warmups and paired seed repeats on one Trn2 node and reproduces the GPU study's reward and validation plots from run outputs.
 
 ## Prepare
 

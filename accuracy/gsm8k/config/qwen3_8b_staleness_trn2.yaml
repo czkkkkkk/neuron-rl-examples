@@ -1,0 +1,60 @@
+defaults:
+  - ppo_trainer
+  - workload_4k
+  - study: staleness
+  - _self_
+  - override model_engine: torchtitan
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+actor_rollout_ref:
+  actor:
+    ppo_micro_batch_size_per_gpu: 1
+    torchtitan: &neuron_engine
+      _target_: verl_hardware_plugin.accelerators.neuron.engines.config.NeuronTorchtitanEngineConfig
+      attn_type: sdpa
+      spmd_backend: default
+      dtype: bfloat16
+      use_remove_padding: false
+      activation_checkpoint: full
+      use_torch_compile: true
+      max_seq_len: 4096
+      tensor_parallel_size: 4
+      context_parallel_size: 1
+      data_parallel_size: 8
+      data_parallel_replicate_size: 1
+      data_parallel_shard_size: 8
+      param_offload: false
+      optimizer_offload: false
+  ref:
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    torchtitan:
+      <<: *neuron_engine
+      forward_only: true
+  rollout:
+    n_gpus_per_node: 32
+    tensor_model_parallel_size: 8
+    max_num_batched_tokens: 4096
+    max_num_seqs: 8
+    log_prob_micro_batch_size_per_gpu: 1
+    enable_chunked_prefill: false
+    engine_kwargs:
+      vllm:
+        additional_config:
+          neuron_config:
+            num_batched_tokens_buckets: [4096]
+            num_seqs_buckets: [1, 2, 4, 8]
+            on_device_sampling_config:
+              full_vocab_gumbel: false
+    checkpoint_engine:
+      backend: neuron_nixl
+      custom_backend_module: verl_hardware_plugin.accelerators.neuron.weight_sync.checkpoint_engine
+      update_weights_bucket_megabytes: 128
+
+trainer:
+  device: neuron
+  n_gpus_per_node: 32
+  project_name: gsm8k_staleness_trn2

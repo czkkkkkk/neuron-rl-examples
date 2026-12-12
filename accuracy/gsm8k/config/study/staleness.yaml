@@ -1,0 +1,20 @@
+# @package _global_
+data:
+  val_max_samples: 1319
+  val_batch_size: 1319
+
+actor_rollout_ref:
+  rollout:
+    val_kwargs:
+      n: 1
+      temperature: 0
+      do_sample: false
+
+trainer:
+  save_freq: -1
+  test_freq: 10
+  val_before_train: false
+  validation_data_dir: ${oc.env:RUN_DIR}/validation
+  v1:
+    sampler:
+      max_off_policy_threshold: null
