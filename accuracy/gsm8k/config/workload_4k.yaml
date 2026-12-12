@@ -1,0 +1,67 @@
+# Shared Qwen GSM8K training workload. Hardware configs supply the engine and batch layout.
+data:
+  train_files: ${oc.env:DATA_DIR}/train.parquet
+  val_files: ${oc.env:DATA_DIR}/test.parquet
+  train_batch_size: 16
+  max_prompt_length: 512
+  max_response_length: 3584
+  filter_overlong_prompts: true
+  dataloader_num_workers: 0
+  shuffle: false
+  seed: 271828
+  apply_chat_template_kwargs:
+    enable_thinking: false
+
+algorithm:
+  adv_estimator: grpo
+
+actor_rollout_ref:
+  hybrid_engine: false
+  model:
+    path: ${oc.env:MODEL_DIR}
+    use_remove_padding: false
+    use_fused_kernels: false
+  actor:
+    ppo_mini_batch_size: 16
+    use_dynamic_bsz: false
+    use_kl_loss: false
+    kl_loss_coef: 0.001
+    optim:
+      lr: 1.0e-6
+  rollout:
+    name: vllm
+    nnodes: 1
+    dtype: bfloat16
+    load_format: auto
+    n: 4
+    temperature: 1.0
+    top_k: 256
+    top_p: 1.0
+    max_model_len: 4096
+    calculate_log_probs: false
+    log_prob_use_dynamic_bsz: false
+    enable_sleep_mode: false
+    free_cache_engine: false
+    enable_prefix_caching: false
+    agent:
+      num_workers: 4
+    engine_kwargs:
+      vllm:
+        logprobs_mode: raw_logprobs
+
+reward:
+  num_workers: 1
+
+trainer:
+  use_v1: true
+  nnodes: 1
+  total_epochs: 1
+  total_training_steps: 50
+  logger: [console, file]
+  resume_mode: disable
+  rollout_data_dir: ${oc.env:RUN_DIR}/rollouts
+  default_local_dir: ${oc.env:RUN_DIR}/checkpoints
+  v1:
+    trainer_mode: separate_async
+    separate_async:
+      parameter_sync_step: 1

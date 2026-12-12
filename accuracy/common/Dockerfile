@@ -20,7 +20,7 @@ WORKDIR /opt/gpu_baseline
 COPY gsm8k/prepare_gsm8k.py /opt/verl/examples/gsm8k/prepare_gsm8k.py
 COPY accuracy/common/*.py accuracy/common/*.sh common/
 COPY accuracy/gsm8k/*.py accuracy/gsm8k/*.sh gsm8k/
-COPY accuracy/gsm8k/config/*.yaml gsm8k/config/
+COPY accuracy/gsm8k/config/ gsm8k/config/
 RUN uv run --no-project python common/install_adapter.py && uv run --no-project python common/check.py
 ENTRYPOINT []
 CMD ["uv", "run", "--no-project", "python", "common/check.py"]
