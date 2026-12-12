@@ -22,6 +22,8 @@ benchmarks/rl/run.sh
 
 If `.docker-data/data/` already contains `Qwen3-8B/` and `gsm8k/{train,test}.parquet`, run just the second command. Set `VERL_DEV_STORAGE` to use another storage directory. On first use the launcher fetches pinned revisions of the hardware plugin, TorchTitan-Neuron, and vLLM-Neuron.
 
+For the 4,096-token, 50-update Qwen3-8B staleness sweep, use `benchmarks/rl/run.sh --staleness` with this image. See the [staleness recipe](../../accuracy/gsm8k/STALENESS.md) for batch sizing and curve generation.
+
 For SDK 2.34 verification, run these jobs in sequence. Both layouts reserve 32 actor cores and four TP8 rollout replicas. CP2 uses four data shards. Verification requests the processed log probability of each sampled token, records the responses, and saves the step-four actor checkpoint.
 
 CP1 is the default for dense Qwen3-8B. Treat CP2 as experimental for this model. It completed the four-step GRPO recipe, but two parameter gradients exceeded the CP1 comparison tolerances when replaying the same GSM8K trajectories.
