@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1
+# Build the shared base from the three sibling checkouts with: docker compose build trn2
 ARG BASE_IMAGE=base
 FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS base
 
@@ -56,25 +57,23 @@ assert checked, "No native Neuron compiler binaries found"
 print(f"Checked shared libraries for {checked} Neuron compiler binaries.")
 PY
 
-# Immutable public source snapshots.
-ARG PLUGIN_REVISION=7b2642087eb7a7e4f246d0ac007596508db094c8
-ARG TORCHTITAN_REVISION=98afedf244786dbf8696ae47d7c0fe4ab37f1edf
-ARG VLLM_NEURON_REVISION=3337166f7eedc3be0e6b004abc5955719200147c
-RUN <<'BASH'
-set -euo pipefail
-fetch_source() {
-    local repository=$1 revision=$2 destination=$3
-    mkdir -p "$destination"
-    curl --fail --location --retry 3 "https://codeload.github.com/$repository/tar.gz/$revision" \
-        | tar -xz --strip-components=1 -C "$destination"
-}
-fetch_source amazon-contributing/upstream-to-verl-hardware-plugin "$PLUGIN_REVISION" "$PLUGIN_DIR"
-fetch_source czkkkkkk/torchtitan-neuron "$TORCHTITAN_REVISION" /opt/verl/sources/torchtitan-neuron
-fetch_source czkkkkkk/vllm-neuron "$VLLM_NEURON_REVISION" /opt/verl/sources/vllm-neuron
-printf 'verl-hardware-plugin %s\ntorchtitan-neuron %s\nvllm-neuron %s\n' \
+# Named local build contexts are supplied by Compose or the experiment build.
+# A linked worktree's .git file refers to metadata outside its build context.
+COPY --from=upstream-to-verl-hardware-plugin --chown=ubuntu:ubuntu \
+    --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=*.egg-info \
+    --exclude=.pytest_cache --exclude=.ruff_cache --exclude=.env . ${PLUGIN_DIR}/
+COPY --from=torchtitan-neuron --chown=ubuntu:ubuntu \
+    --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=*.egg-info \
+    --exclude=outputs --exclude=wandb --exclude=assets/hf --exclude=.env . /opt/verl/sources/torchtitan-neuron/
+COPY --from=vllm-neuron --chown=ubuntu:ubuntu \
+    --exclude=.git --exclude=.venv --exclude=**/__pycache__ --exclude=*.egg-info \
+    --exclude=.pytest_cache --exclude=.env . /opt/verl/sources/vllm-neuron/
+
+ARG PLUGIN_REVISION=local-working-tree
+ARG TORCHTITAN_REVISION=local-working-tree
+ARG VLLM_NEURON_REVISION=local-working-tree
+RUN printf 'verl-hardware-plugin %s\ntorchtitan-neuron %s\nvllm-neuron %s\n' \
     "$PLUGIN_REVISION" "$TORCHTITAN_REVISION" "$VLLM_NEURON_REVISION" > /opt/verl/source-revisions.txt
-chown -R ubuntu:ubuntu /opt/verl/sources
-BASH
 
 COPY docker/check_sdk.py /opt/verl/build/
 USER ubuntu

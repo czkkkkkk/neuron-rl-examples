@@ -46,13 +46,30 @@ selection() {
     printf '%s\n' "$name"
 }
 
+# Add a checkout to the build and record its host Git revision. Linked
+# worktrees can resolve HEAD here even when their .git file points elsewhere.
+add_source_context() {
+    local name=$1 checkout=$2 revision_arg=$3 revision changes
+    if [[ $checkout != /* ]]; then checkout=$root/$checkout; fi
+    revision=$(git -C "$checkout" rev-parse HEAD) || return 1
+    changes=$(git -C "$checkout" status --porcelain) || return 1
+    if [[ -n $changes ]]; then revision+=-dirty; fi
+    flags+=(--build-context "$name=$checkout" --build-arg "$revision_arg=$revision")
+}
+
 build_image() {
     local platform=$1
     shift
     local flags=("$@")
     if [[ $platform == trn2 ]]; then
         flags+=(--platform linux/amd64)
-        if [[ -n ${BASE_IMAGE:-} ]]; then flags+=(--build-arg "BASE_IMAGE=$BASE_IMAGE"); fi
+        if [[ -n ${BASE_IMAGE:-} && $BASE_IMAGE != base ]]; then
+            flags+=(--build-arg "BASE_IMAGE=$BASE_IMAGE")
+        else
+            add_source_context upstream-to-verl-hardware-plugin "${VERL_DEV_PLUGIN_DIR:-../upstream-to-verl-hardware-plugin}" PLUGIN_REVISION
+            add_source_context torchtitan-neuron "${VERL_DEV_TORCHTITAN_DIR:-../torchtitan-neuron}" TORCHTITAN_REVISION
+            add_source_context vllm-neuron "${VERL_DEV_VLLM_DIR:-../vllm-neuron}" VLLM_NEURON_REVISION
+        fi
     fi
     docker build "${flags[@]}" -f "$root/docker/Dockerfile.$platform" \
         --build-arg "APPLICATION=$application" --build-arg "EXPERIMENT=$location" -t "$image" "$root"

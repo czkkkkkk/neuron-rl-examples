@@ -17,4 +17,4 @@ For the 27B run, pass `--model Qwen3.8-27B` to preparation and launch. Use `CONT
     trainer.total_training_steps=20 trainer.test_freq=5
 ```
 
-A standalone image includes the sources and configs. With the prepared data and cache mounted, its default command or `verl-neuron gsm8k` runs the small example and `verl-neuron check --hardware` checks the SDK. In an editable environment use `bash docker/dev.sh verl-neuron gsm8k` from the repository root. [Historical 0.6B validation](RESULTS.md) · [Host setup](../../../docker/README.md)
+A standalone image includes the sources and configs. With the prepared data and cache mounted, its default command or `verl-neuron gsm8k` runs the small example and `verl-neuron check --hardware` checks the SDK. From the repository root, run `docker compose exec trn2 bash single_turn/smoke/grpo/entrypoint.sh gsm8k` in the development container. [Historical 0.6B validation](RESULTS.md) · [Host setup](../../../docker/README.md)

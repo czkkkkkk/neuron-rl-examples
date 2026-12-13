@@ -1,6 +1,6 @@
 # RL examples on AWS Trainium2 and GPU
 
-Choose an experiment, enter its directory, and use its preparation, launch and evaluation scripts. Every Trn2 image uses [Dockerfile.trn2](docker/Dockerfile.trn2). CUDA baselines use [Dockerfile.gpu](docker/Dockerfile.gpu). Both builds take the repository root as their context.
+Choose an experiment, enter its directory, and use its preparation, launch and evaluation scripts. Every Trn2 image uses [Dockerfile.trn2](docker/Dockerfile.trn2). CUDA baselines use [Dockerfile.gpu](docker/Dockerfile.gpu). Trn2 builds also read the sibling checkouts `../vllm-neuron`, `../torchtitan-neuron` and `../upstream-to-verl-hardware-plugin`. Each can be a linked Git worktree. [Source setup and path overrides](docker/README.md#2-select-the-source-checkouts)
 
 ## Examples
 
@@ -31,4 +31,4 @@ The preparation scripts build the image and stage inputs once. Set `IMAGE` to se
 
 An experiment’s `recipes/` directory holds dataset, sampling, and measurement settings. Its `runtime/` directory holds the framework and hardware layout. Launchers accept `--recipe`, `--runtime`, `--model`, and `--run-dir`. For verl experiments, append Hydra overrides after those options. The run directory holds the logs, Hydra config, and input and image metadata. The C4 sweep writes a resolved config for each layout.
 
-Application dependencies go in `<application>/deps/install.sh`. Experiment-specific dependencies go in `<application>/<purpose>/<experiment>/deps/install.sh`. The platform Dockerfiles run these in order when building an experiment image. For host requirements, source pins and editable development containers, see the [Docker guide](docker/README.md).
+Application dependencies go in `<application>/deps/install.sh`. Experiment-specific dependencies go in `<application>/<purpose>/<experiment>/deps/install.sh`. The platform Dockerfiles run these in order when building an experiment image. For host requirements and editable development containers, see the [Docker guide](docker/README.md).

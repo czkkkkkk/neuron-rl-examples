@@ -1,38 +1,16 @@
 # Shared Docker environment for RL on Neuron
 
-Build the shared Neuron and verl image once and use its tag as `BASE_IMAGE`
-when building an [example image](../README.md#examples). The steps below also
-show how to use the base directly for development.
-
-**Host** commands run in your normal SSH terminal on the cluster.
-**Container** commands run in the shell opened by `docker/dev.sh` in step 4.
-
-## Platform images
-
-From the repository root, build the platform environment with the corresponding Dockerfile.
-
-```bash
-docker build --platform linux/amd64 -f docker/Dockerfile.trn2 --target base -t "$USER-rl:trn2-base" .
-docker build -f docker/Dockerfile.gpu --target base -t "$USER-rl:gpu-base" .
-```
-
-Each experiment’s `prepare_env.sh` builds its runnable image using the platform layers. Set `BASE_IMAGE` to reuse a separately tagged Trn2 base and `IMAGE` to name the runnable image. Building packages and running package checks requires access to the pinned upstream sources. CUDA execution requires the NVIDIA Container Toolkit and a CUDA 13 compatible driver.
-
-## Develop in linked worktrees
-
-Run `docker/dev.sh` from the examples worktree and set `VERL_DEV_TORCHTITAN_DIR`
-to the TorchTitan-Neuron worktree. The launcher mounts both source trees and
-Git metadata for linked worktrees. Give this combination a distinct
-`VERL_DEV_CONTAINER` name. Set `VERL_DEV_STORAGE` to the existing `.docker-data`
-directory to reuse SDK 2.34 model and compiler caches. Start with a fresh compiler cache when changing SDK versions. `VERL_DEV_NEURON_DEVICE_COUNT`
-selects how many Trainium devices to mount, starting at device zero (default 2).
+The Trainium2 image installs the hardware plugin, TorchTitan-Neuron and
+vLLM-Neuron from local checkouts. An experiment’s `prepare_env.sh` builds a
+standalone image that includes those sources. For development, Docker Compose
+builds the shared base and mounts the same checkouts at their editable install
+paths.
 
 ## 1. Check the host and enter the repository
 
 Running the examples requires a Linux Trainium2 host with Docker, Neuron driver
 `2.32.6.0`, and EFA drivers/devices already installed. The image supplies userspace
-libraries; it does not install host kernel drivers. Building the image itself
-does not require Neuron devices.
+libraries. You can build the image on a host without Neuron devices.
 
 **Host:**
 
@@ -50,70 +28,76 @@ ls -l /dev/neuron0 /dev/neuron1 /dev/infiniband
 container. The recipe's hardware check enforces that driver version.
 
 Use the repository root as the working directory for all following host commands.
-The base build takes its inputs from the shared `docker/Dockerfile.trn2` and `docker/`.
 
-## 2. Prepare the editable source checkouts
+## 2. Select the source checkouts
 
-The development launcher expects these sibling directories on the host:
-
-```text
-public_verl/
-  neuron-rl-examples/
-  upstream-to-verl-hardware-plugin/
-  torchtitan-neuron/
-  vllm-neuron/
-```
-
-If you already have these clones, keep your existing branches and edits and
-continue to step 3. Otherwise, create them from the repository root.
-
-**Host, for new clones:**
+By default, both builds read the three directories next to this examples checkout.
+For new clones, use the branches for Neuron SDK 2.34.
 
 ```bash
-git clone https://github.com/amazon-contributing/upstream-to-verl-hardware-plugin.git ../upstream-to-verl-hardware-plugin
-git clone https://github.com/czkkkkkk/torchtitan-neuron.git ../torchtitan-neuron
-git clone https://github.com/czkkkkkk/vllm-neuron.git ../vllm-neuron
-
-# Source revisions used by the SDK 2.34 image:
-git -C ../upstream-to-verl-hardware-plugin checkout 7b2642087eb7a7e4f246d0ac007596508db094c8
-git -C ../torchtitan-neuron checkout 98afedf244786dbf8696ae47d7c0fe4ab37f1edf
-git -C ../vllm-neuron checkout 3337166f7eedc3be0e6b004abc5955719200147c
+git clone -b neuron-staging https://github.com/amazon-contributing/upstream-to-verl-hardware-plugin.git ../upstream-to-verl-hardware-plugin
+git clone -b staging-2.34 https://github.com/czkkkkkk/torchtitan-neuron.git ../torchtitan-neuron
+git clone -b staging-2.34 https://github.com/czkkkkkk/vllm-neuron.git ../vllm-neuron
 ```
 
-The image pins commits from the hardware plugin’s `neuron-staging` branch and
-the two Neuron backends’ `staging-2.34` branches. The launcher mounts whichever
-commits you check out locally.
+| Host directory | Environment override | Container path |
+| --- | --- | --- |
+| `../upstream-to-verl-hardware-plugin` | `VERL_DEV_PLUGIN_DIR` | `/opt/verl/sources/verl-hardware-plugin` |
+| `../torchtitan-neuron` | `VERL_DEV_TORCHTITAN_DIR` | `/opt/verl/sources/torchtitan-neuron` |
+| `../vllm-neuron` | `VERL_DEV_VLLM_DIR` | `/opt/verl/sources/vllm-neuron` |
 
-The launcher supports ordinary clones and linked worktrees. For a different
-directory layout, set the source directory variables
-listed under [Launcher options](#launcher-options) before starting the container.
+Each directory can be a regular clone or a linked Git worktree. For worktrees in
+other locations, export any of the overrides before building or starting Docker.
+
+```bash
+export VERL_DEV_PLUGIN_DIR=/path/to/plugin-worktree
+export VERL_DEV_TORCHTITAN_DIR=/path/to/torchtitan-worktree
+export VERL_DEV_VLLM_DIR=/path/to/vllm-worktree
+```
+
+The SDK 2.34 reference commits were `7b2642087eb7` (plugin), `98afedf24478`
+(TorchTitan) and `3337166f7eed` (vLLM-Neuron). Builds include the selected
+working files, including uncommitted source edits.
 
 ## 3. Build the shared base
 
-Every user must choose a unique image name on the shared cluster. Replace `alice`
-with your own identifier. Keep this value in the host shell for subsequent steps.
-
-**Host:**
+From the examples root, use Docker Compose with BuildKit for the three named
+build contexts. Choose your own image tag and project name on a shared host.
 
 ```bash
-export BASE_IMAGE=alice-neuron-rl:base
-docker build -f docker/Dockerfile.trn2 --target base --platform linux/amd64 --progress=plain -t "$BASE_IMAGE" .
-export VERL_DEV_IMAGE="$BASE_IMAGE"
-
-# Confirm the image exists and check its installed package versions.
-docker image inspect "$VERL_DEV_IMAGE" --format '{{.Id}}'
-docker run --rm "$VERL_DEV_IMAGE" python /opt/verl/build/check_sdk.py both
+export BASE_IMAGE="$USER-rl:trn2-base"
+export COMPOSE_PROJECT_NAME="$USER-neuron-rl"
+docker compose build trn2
+docker run --rm "$BASE_IMAGE" python /opt/verl/build/check_sdk.py both
 ```
 
-Wait for the build to finish successfully before continuing. It installs Python
-3.12.13, pinned RL dependencies, Neuron runtime and collectives, EFA userspace
-libraries, CUDA stubs for NIXL, Git, GitHub CLI, and pytest. Ubuntu 26.04 supplies
-GLIBC 2.43 required by the TorchNeuron wheel. The image uses the standard `ubuntu`
-user.
+Leave `BASE_IMAGE` set to reuse this base in an experiment’s `prepare_env.sh`.
+With `BASE_IMAGE` unset, the script builds from the selected checkouts and
+records each Git commit and dirty status in
+`/opt/verl/source-revisions.txt`. Compose builds label those inputs
+`local-working-tree`. Rebuild the image to package subsequent source edits.
 
-The build also checks package versions and native compiler shared-library
-dependencies. It downloads pinned source snapshots from public repositories;
-your local checkouts are mounted when you start the development container.
+For a direct BuildKit build, pass the same three named contexts to Docker.
+
+```bash
+docker build --platform linux/amd64 -f docker/Dockerfile.trn2 --target base \
+  --build-context "upstream-to-verl-hardware-plugin=${VERL_DEV_PLUGIN_DIR:-../upstream-to-verl-hardware-plugin}" \
+  --build-context "torchtitan-neuron=${VERL_DEV_TORCHTITAN_DIR:-../torchtitan-neuron}" \
+  --build-context "vllm-neuron=${VERL_DEV_VLLM_DIR:-../vllm-neuron}" \
+  -t "$BASE_IMAGE" .
+```
+
+The build checks the SDK packages, editable import paths and native compiler
+libraries. The base includes Python 3.12.13, pinned RL dependencies, Neuron
+runtime and collectives, EFA userspace libraries, CUDA stubs for NIXL, Git,
+GitHub CLI and pytest. Ubuntu 26.04 supplies GLIBC 2.43 for TorchNeuron.
+
+The CUDA baseline uses its own Dockerfile. CUDA execution requires the NVIDIA
+Container Toolkit and a CUDA 13 compatible driver.
+
+```bash
+docker build -f docker/Dockerfile.gpu --target base -t "$USER-rl:gpu-base" .
+```
 
 ### Python dependency compatibility
 
@@ -134,123 +118,54 @@ Qwen3-8B and Qwen3.8-27B at CP1 and CP2. Dense Qwen3-8B CP2 remains
 experimental because two parameter gradients exceeded the CP1 comparison
 tolerances. [Pinned packages](requirements.lock) · [Dense verification](../single_turn/perf/grpo/README.md)
 
-## 4. Start the container and open its shell
+## 4. Develop in the container
 
-**Host, in the same shell with `VERL_DEV_IMAGE` set:**
-
-```bash
-bash docker/dev.sh
-```
-
-This creates and starts a persistent container, then opens Bash inside it. With
-the example image name, it prints:
-
-```text
-Using container alice-neuron-rl-base (image alice-neuron-rl:base).
-```
-
-If the matching container already exists, the script reuses it and starts it if
-it was stopped. The container name comes from the image name, replacing characters
-such as `/` and `:` with `-`. `VERL_DEV_CONTAINER` can override it.
-
-**Container:**
+Compose mounts the examples checkout at `/workspace` and the three dependencies
+at the paths in the table. Edits appear on the host and in new Python processes
+inside the container. Data, caches and runs use writable host directories.
+Create them as the host user before the first launch.
 
 ```bash
-pwd
-# Expected: /workspace
-whoami
-# Expected: ubuntu
-command -v python
-# Expected: /opt/verl/venv/bin/python
+mkdir -p "${VERL_DEV_STORAGE:-.docker-data}"/{data,cache,runs}
 ```
 
-The launcher mounts each host checkout at its editable installation path.
+**Git in linked worktrees.** To use Git inside a mounted linked worktree,
+generate the Compose mounts for its Git metadata once after selecting the
+checkouts. This handles absolute and relative `.git` pointers for all four
+repositories. Repeat these commands when switching to a different set of
+worktrees. Ordinary clones and standalone image builds can skip this step.
 
-| Host checkout | Container path |
-| --- | --- |
-| `../torchtitan-neuron` | `/opt/verl/sources/torchtitan-neuron` |
-| `../vllm-neuron` | `/opt/verl/sources/vllm-neuron` |
-| `../upstream-to-verl-hardware-plugin` | `/opt/verl/sources/verl-hardware-plugin` |
-| This examples directory | `/workspace` |
+```bash
+mkdir -p .docker-data
+python3 docker/worktree_mounts.py > .docker-data/worktrees.json
+export COMPOSE_FILE=compose.yaml:.docker-data/worktrees.json
+```
 
-`/workspace` is the same `neuron-rl-examples` directory you see on the host.
-Edits from either side are immediately visible on the other. The three source
-mounts include `.git` and replace the image's snapshots at their editable-install
-paths. Branches and commits therefore persist in your host clones.
+Start the service and open a shell. Use a distinct `COMPOSE_PROJECT_NAME` for
+each set of checkouts you want to run concurrently.
 
-The launcher also passes through `/dev/neuron0`, `/dev/neuron1`, and
-`/dev/infiniband`, with 16 GiB shared memory and unlimited locked memory.
-Coordinate use of these devices on the shared cluster.
+```bash
+docker compose up -d trn2
+docker compose exec trn2 bash
+```
 
-## 5. Check the environment
-
-Run the hardware check inside the container.
+Inside the shell, the `ubuntu` user owns the virtual environment. Check the
+actor and rollout runtimes on hardware and inspect the selected branches.
 
 ```bash
 python /opt/verl/build/check_sdk.py both --hardware
+for repo in /workspace /opt/verl/sources/*; do git -C "$repo" status -sb; done
 ```
 
-For training, follow the [single-turn smoke guide](../single_turn/smoke/grpo/README.md).
+The service exposes `/dev/neuron0`, `/dev/neuron1` and `/dev/infiniband`,
+with 16 GiB of shared memory and unlimited locked memory. Add device paths to
+the service’s `devices` list in a Compose override for larger interactive jobs.
+The [experiment launchers](../README.md#examples) select devices for each workload.
 
-## 6. Persistent files
-
-The following paths are bind mounts, so files survive container removal:
-
-| Host directory | Container path |
-| --- | --- |
-| `.docker-data/data` | `/data` |
-| `.docker-data/cache` | `/cache` |
-| `.docker-data/runs` | `/runs` |
-
-Keep cache mount paths inside the container stable: compiled graphs refer to NKI
-binaries by absolute path. `VERL_DEV_STORAGE` changes the storage location on the
-host while preserving the container paths.
-
-## 7. Leave, re-enter, or stop the container
-
-**Container:**
-
-```bash
-exit
-```
-
-You are back in the host terminal. Exiting Bash leaves the container running.
-To re-enter it from a new host terminal, set your image name again:
-
-**Host:**
-
-```bash
-cd /path/to/neuron-rl-examples
-export VERL_DEV_IMAGE=alice-neuron-rl:base
-bash docker/dev.sh
-```
-
-For an additional shell in an already running container, or to stop it when your
-work is finished, use its printed container name.
-
-**Host, using the example name from step 4:**
-
-```bash
-# Open another shell; exit it to return to the host.
-docker exec -it alice-neuron-rl-base bash
-
-# Stop your container when no job is running in it.
-docker stop alice-neuron-rl-base
-```
-
-`bash docker/dev.sh` starts a stopped container again. Python packages installed
-inside it and GitHub authentication persist across stops and starts.
-
-## Develop and create PRs
-
-Edit `/workspace` or the mounted source repositories from either the host or
-container. New Python processes load source edits without rebuilding the image.
-Restart a running RL job after editing its code.
-
-The Python environment is writable. If package metadata, entry points, or
-top-level packages change, refresh the editable installations.
-
-**Container:**
+Run Git commands in the mounted repositories to commit changes. For GitHub
+access, configure your Git author and run `gh auth login` and `gh auth setup-git`
+inside the container. If package metadata or entry points change, rebuild the
+image or refresh the editable installations in the container.
 
 ```bash
 uv pip install --python "$VERL_NEURON_PYTHON" --no-deps --no-build-isolation \
@@ -259,71 +174,17 @@ uv pip install --python "$VERL_NEURON_PYTHON" --no-deps --no-build-isolation \
   -e /opt/verl/sources/verl-hardware-plugin
 ```
 
-Keep `--no-deps` for these installs: the pinned environment deliberately excludes
-incompatible GPU/audio dependencies declared by upstream packages. Add other
-development tools with `uv pip install`, and record dependency changes in the
-Docker build inputs so teammates can reproduce them.
+Exit the shell to return to the host. `docker compose exec trn2 bash` opens
+another shell. Use `docker compose stop` and `docker compose start` to preserve
+packages and credentials added to the container. Use `docker compose up -d --build`
+after changing the Dockerfile or installed dependencies.
 
-Use ordinary Git commands inside a mounted repository.
-
-**Container:**
-
-```bash
-cd /opt/verl/sources/torchtitan-neuron
-git switch -c my-change
-git status
-```
-
-Configure your Git author, then run `gh auth login` and `gh auth setup-git` in the
-container when you need GitHub access. Edit, test, commit, and push using your
-usual workflow. Use `gh pr create --repo <target-repository>` for the intended
-fork or upstream. Follow each repository's contributing instructions for checks.
-The image and launcher do not include or copy host credentials.
-
-## Rebuild after changing image dependencies
-
-Source edits in the bind mounts take effect directly. After changing the base
-Dockerfile or its installed dependencies, rebuild the base and then any example
-image that uses it.
-
-**Host, from the repository root with `BASE_IMAGE` set:**
-
-```bash
-docker build -f docker/Dockerfile.trn2 --target base --platform linux/amd64 --progress=plain -t "$BASE_IMAGE" .
-```
-
-An existing container continues to use its original image. After a changed build,
-the launcher refuses to reuse that container. Either choose a new container name:
-
-```bash
-# Host: replace alice with your own identifier.
-export VERL_DEV_CONTAINER=alice-neuron-rl-base-v2
-bash docker/dev.sh
-```
-
-Or, when finished with the old container, stop and remove it, then run
-`bash docker/dev.sh` again. Removing a container discards packages and credentials
-added inside it. Mounted source checkouts, models, caches, and logs persist.
-
-## Launcher options
-
-Set these variables in the **host** shell before calling `docker/dev.sh`:
-
-| Variable | Default |
+| Persistent host directory | Container path |
 | --- | --- |
-| `VERL_DEV_IMAGE` | Required: your own image name, e.g. `alice-neuron-rl:base` |
-| `VERL_DEV_CONTAINER` | Derived from the image name, e.g. `alice-neuron-rl-base` |
-| `VERL_DEV_STORAGE` | `<examples directory>/.docker-data` |
-| `VERL_DEV_NEURON_DEVICE_COUNT` | `2` |
-| `VERL_DEV_PLUGIN_DIR` | `../upstream-to-verl-hardware-plugin` |
-| `VERL_DEV_TORCHTITAN_DIR` | `../torchtitan-neuron` |
-| `VERL_DEV_VLLM_DIR` | `../vllm-neuron` |
+| `.docker-data/data` | `/data` |
+| `.docker-data/cache` | `/cache` |
+| `.docker-data/runs` | `/runs` |
 
-Changing mounts or the image requires a new container. `VERL_DEV_IMAGE` has no
-default; the launcher exits with an instruction to set it when it is missing.
-
-## Run without local source
-
-The base image includes the pinned source snapshots. To open a shell using
-those sources, run `docker run --rm -it "$BASE_IMAGE" bash`. Use `docker/dev.sh`
-when developing against host checkouts. The [single-turn smoke guide](../single_turn/smoke/grpo/README.md) covers standalone training.
+`VERL_DEV_STORAGE` selects another host storage directory for these mounts.
+Keep the container paths stable because compiled graphs refer to NKI binaries
+by absolute path. Start with a fresh compiler cache when changing SDK versions.

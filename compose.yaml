@@ -1,0 +1,39 @@
+services:
+  trn2:
+    image: ${BASE_IMAGE:-${VERL_DEV_IMAGE:-${USER:-neuron}-rl:trn2-base}}
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.trn2
+      target: base
+      additional_contexts:
+        upstream-to-verl-hardware-plugin: &plugin ${VERL_DEV_PLUGIN_DIR:-../upstream-to-verl-hardware-plugin}
+        torchtitan-neuron: &torchtitan ${VERL_DEV_TORCHTITAN_DIR:-../torchtitan-neuron}
+        vllm-neuron: &vllm ${VERL_DEV_VLLM_DIR:-../vllm-neuron}
+    init: true
+    working_dir: /workspace
+    command: sleep infinity
+    shm_size: 16gb
+    ulimits:
+      memlock: -1
+    devices:
+      - /dev/neuron0
+      - /dev/neuron1
+      - /dev/infiniband
+    volumes:
+      - .:/workspace
+      - type: bind
+        source: *plugin
+        target: /opt/verl/sources/verl-hardware-plugin
+        bind: {create_host_path: false}
+      - type: bind
+        source: *torchtitan
+        target: /opt/verl/sources/torchtitan-neuron
+        bind: {create_host_path: false}
+      - type: bind
+        source: *vllm
+        target: /opt/verl/sources/vllm-neuron
+        bind: {create_host_path: false}
+      - ${VERL_DEV_STORAGE:-./.docker-data}/data:/data
+      - ${VERL_DEV_STORAGE:-./.docker-data}/cache:/cache
+      - ${VERL_DEV_STORAGE:-./.docker-data}/runs:/runs
