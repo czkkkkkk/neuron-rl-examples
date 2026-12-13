@@ -39,7 +39,7 @@ out="${WORK_PATH:-$(git rev-parse --show-toplevel)/.docker-data}/runs/gsm8k-smok
 ./evaluate.sh --run-dir "$out"
 ```
 
-The preparation scripts build the image and stage inputs once. Experiment launchers use one-off Compose services with the devices and memory settings for each workload. Set `IMAGE` to select an image tag and `WORK_PATH` to choose persistent storage (default `.docker-data/` at the repository root). Set `MODEL_PATH` and `DATA_PATH` to reuse existing inputs. Use a shared absolute storage path for multi-node jobs.
+The preparation scripts build the image and stage inputs once. Experiment launchers use one-off Compose services. Every Trainium job has access to all 16 devices on the host through the shared Trn2 configuration. Set `IMAGE` to select an image tag and `WORK_PATH` to choose persistent storage (default `.docker-data/` at the repository root). Set `MODEL_PATH` and `DATA_PATH` to reuse existing inputs. Use a shared absolute storage path for multi-node jobs.
 
 An experiment’s `recipes/` directory holds dataset, sampling, and measurement settings. Its `runtime/` directory holds the framework and hardware layout. Launchers accept `--recipe`, `--runtime`, `--model`, and `--run-dir`. For verl experiments, append Hydra overrides after those options. The run directory holds the logs, Hydra config, and input and image metadata. The C4 sweep writes a resolved config for each layout.
 

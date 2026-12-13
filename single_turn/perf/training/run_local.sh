@@ -25,7 +25,7 @@ exec_job -v "$experiment:/benchmark:ro" -v "$TORCHTITAN_DIR:/opt/verl/sources/to
     -v "$model_path:/data/Qwen3.8-27B:ro" -v "$storage/cache:/cache" -v "$run:/runs" \
     -e OMP_NUM_THREADS=1 -e TOKENIZERS_PARALLELISM=false -e HF_HUB_OFFLINE=1 \
     -e NEURON_USE_NKI_ALLTOALLV=0 -e NEURON_RT_MAP_HBM=1 -e NEURON_RT_ENABLE_P2P=0 -e FI_EFA_ENABLE_SHM_TRANSFER=0 \
-    --entrypoint bash trn2-benchmark -ec '
+    --entrypoint bash trn2-job -ec '
         neuron-ls -j > /runs/devices.json
         export VERL_NEURON_PROCESS_ROLE=trainer TORCH_DEVICE_BACKEND_AUTOLOAD=1
         exec python /benchmark/benchmark.py "$@"

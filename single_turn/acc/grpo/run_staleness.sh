@@ -12,4 +12,4 @@ neuron_run_mounts train.parquet test.parquet
 exec_job "${mounts[@]}" -e MODEL_DIR=/model -e DATA_DIR=/inputs -e STUDY_DIR=/runs \
     -e ACTOR_MICROBATCH="${ACTOR_MICROBATCH:-1}" -e LOGPROB_MICROBATCH="${LOGPROB_MICROBATCH:-1}" \
     -e ROLLOUT_MAX_SEQS="${ROLLOUT_MAX_SEQS:-8}" \
-    trn2-16 bash staleness_trn2.sh "$mode" "${config[@]}" "${extra[@]}"
+    trn2-job bash staleness_trn2.sh "$mode" "${config[@]}" "${extra[@]}"

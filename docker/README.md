@@ -21,7 +21,7 @@ cd /path/to/neuron-rl-examples
 docker info
 docker compose version
 cat /sys/module/neuron/version
-ls -l /dev/neuron0 /dev/neuron1 /dev/infiniband
+ls -l /dev/neuron{0..15} /dev/infiniband
 ```
 
 `docker info` must connect to the Docker daemon. The driver version should be
@@ -157,13 +157,15 @@ python /opt/verl/build/check_sdk.py both --hardware
 for repo in /workspace /opt/verl/sources/*; do git -C "$repo" status -sb; done
 ```
 
-The service exposes `/dev/neuron0`, `/dev/neuron1` and `/dev/infiniband`,
-with 16 GiB of shared memory and unlimited locked memory. Add device paths to
-the service’s `devices` list in a Compose override for larger interactive jobs.
-Both the development container and experiment jobs are defined in the root
-`compose.yaml`. A plain `docker compose up -d` starts the `trn2` development
-service. The experiment scripts select a service from the `jobs` profile and
-supply the built image, mounts and command. After building the default GSM8K
+The `trn2` development service and the `trn2-job` experiment service share one
+full-node configuration in the root `compose.yaml`. Both expose all 16 Trainium2
+devices (`/dev/neuron0` through `/dev/neuron15`) and EFA (`/dev/infiniband`),
+with host networking, 160 GiB of shared memory and unlimited locked memory.
+Each experiment’s runtime config sets its worker counts and parallelism.
+
+A plain `docker compose up -d` starts the development service. The experiment
+scripts select a service from the `jobs` profile and supply the built image,
+mounts and command. After building the default GSM8K
 smoke image, you can check it on CPU from the repository root:
 
 ```bash
