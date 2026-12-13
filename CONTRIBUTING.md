@@ -99,8 +99,9 @@ For each feature selected:
 ### neuron-rl-examples
 
 This repository is our own and has no upstream. Raise PRs to `main`. Each
-example keeps its models, datasets, configuration, launch instructions, and
-results in its own directory. Update the example's README and the table in the
+experiment owns its launch scripts, recipes, runtime configs and README under
+its application. Share dataset preparation and scoring within the application.
+Update the experiment's README and the table in the
 top-level [README](README.md) when you add or change an example.
 
 ## CI

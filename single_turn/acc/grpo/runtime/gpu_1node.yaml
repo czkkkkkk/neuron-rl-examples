@@ -1,0 +1,9 @@
+# @package _global_
+defaults:
+- gpu_common
+- _self_
+actor_rollout_ref:
+  rollout:
+    n_gpus_per_node: 4
+trainer:
+  n_gpus_per_node: 4

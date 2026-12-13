@@ -1,0 +1,42 @@
+# @package _global_
+data:
+  train_files: ${oc.env:DATA_DIR}/train.parquet
+  val_files: ${oc.env:DATA_DIR}/test.parquet
+  train_max_samples: 32
+  val_max_samples: 8
+  train_batch_size: 4
+  max_prompt_length: 512
+  max_response_length: 512
+  filter_overlong_prompts: true
+  dataloader_num_workers: 0
+  apply_chat_template_kwargs:
+    enable_thinking: false
+algorithm:
+  adv_estimator: grpo
+actor_rollout_ref:
+  actor:
+    ppo_mini_batch_size: 4
+    use_kl_loss: true
+    kl_loss_coef: 0.001
+    optim:
+      lr: 1.0e-06
+  rollout:
+    n: 2
+    temperature: 1.0
+    top_k: -1
+    top_p: 1.0
+  model:
+    path: ${oc.env:MODEL_DIR}
+reward:
+  num_workers: 1
+trainer:
+  total_epochs: 1
+  total_training_steps: 2
+  project_name: neuron_gsm8k
+  experiment_name: qwen3_0_6b_smoke
+  logger:
+  - console
+  val_before_train: false
+  test_freq: -1
+  save_freq: -1
+  resume_mode: disable

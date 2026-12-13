@@ -1,0 +1,74 @@
+# @package _global_
+actor_rollout_ref:
+  actor:
+    ppo_micro_batch_size_per_gpu: 1
+    use_dynamic_bsz: false
+    torchtitan: &actor_engine
+      _target_: verl_hardware_plugin.accelerators.neuron.engines.config.NeuronTorchtitanEngineConfig
+      attn_type: sdpa
+      spmd_backend: default
+      dtype: bfloat16
+      use_remove_padding: false
+      activation_checkpoint: full
+      use_torch_compile: true
+      max_seq_len: 512
+      tensor_parallel_size: 4
+      data_parallel_size: 8
+      data_parallel_replicate_size: 1
+      data_parallel_shard_size: 8
+      param_offload: false
+      optimizer_offload: false
+  rollout:
+    name: vllm
+    nnodes: 1
+    n_gpus_per_node: 32
+    tensor_model_parallel_size: 8
+    dtype: bfloat16
+    load_format: auto
+    max_model_len: 512
+    max_num_batched_tokens: 512
+    max_num_seqs: 8
+    calculate_log_probs: false
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    enable_sleep_mode: false
+    free_cache_engine: false
+    enable_prefix_caching: false
+    enable_chunked_prefill: false
+    engine_kwargs:
+      vllm:
+        logprobs_mode: raw_logprobs
+        additional_config:
+          neuron_config:
+            num_batched_tokens_buckets:
+            - 512
+            num_seqs_buckets:
+            - 1
+            - 2
+            - 4
+            - 8
+    agent:
+      num_workers: 2
+    checkpoint_engine:
+      backend: neuron_nixl
+      custom_backend_module: verl_hardware_plugin.accelerators.neuron.weight_sync.checkpoint_engine
+      update_weights_bucket_megabytes: 128
+  model:
+    use_remove_padding: false
+    use_fused_kernels: false
+  ref:
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    torchtitan:
+      <<: *actor_engine
+      forward_only: true
+  hybrid_engine: false
+trainer:
+  device: neuron
+  use_v1: true
+  nnodes: 1
+  n_gpus_per_node: 32
+  v1:
+    trainer_mode: separate_async
+    separate_async:
+      parameter_sync_step: 1

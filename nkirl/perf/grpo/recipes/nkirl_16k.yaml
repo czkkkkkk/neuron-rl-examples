@@ -1,0 +1,60 @@
+# @package _global_
+data:
+  train_files: ${oc.env:DATA_DIR}/train_hermes.parquet
+  val_files: ${oc.env:DATA_DIR}/val_hermes.parquet
+  prompt_key: prompt
+  train_batch_size: 64
+  max_prompt_length: 6144
+  max_response_length: 10240
+  shuffle: false
+  truncation: error
+  filter_overlong_prompts: true
+  return_raw_chat: true
+  dataloader_num_workers: 0
+  apply_chat_template_kwargs:
+    enable_thinking: false
+algorithm:
+  adv_estimator: grpo
+  use_kl_in_reward: false
+reward:
+  custom_reward_function:
+    path: /workspace/nkirl/reward/nkirl_reward.py
+    name: compute_score
+actor_rollout_ref:
+  model:
+    path: ${oc.env:MODEL_DIR}
+  actor:
+    ppo_mini_batch_size: 16
+    use_kl_loss: false
+    entropy_coeff: 0.0
+    clip_ratio_low: 0.2
+    clip_ratio_high: 0.28
+    optim:
+      lr: 1.0e-06
+  rollout:
+    n: 8
+    temperature: 1.0
+    top_k: -1
+    top_p: 1.0
+    prompt_length: 6144
+    response_length: 10240
+    multi_turn:
+      enable: true
+      max_assistant_turns: 3
+      max_user_turns: 3
+      max_parallel_calls: 1
+      max_tool_response_length: 2048
+      tool_config_path: /workspace/nkirl/config/profile_kernel_tool.yaml
+      format: hermes
+trainer:
+  total_epochs: 1
+  total_training_steps: 4
+  project_name: neuron_nkirl
+  experiment_name: qwen3_32b_1p7
+  logger:
+  - console
+  - file
+  val_before_train: false
+  test_freq: -1
+  save_freq: -1
+  resume_mode: disable

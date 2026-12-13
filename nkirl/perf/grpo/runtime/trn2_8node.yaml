@@ -1,0 +1,20 @@
+# @package _global_
+defaults:
+- trn2_8node_common
+- _self_
+actor_rollout_ref:
+  actor:
+    torchtitan:
+      tensor_parallel_size: 8
+      data_parallel_shard_size: 8
+      enable_sequence_parallel: true
+      fuse_qkv: false
+  rollout:
+    max_num_batched_tokens: 16384
+    enable_chunked_prefill: false
+ray_kwargs:
+  ray_init:
+    runtime_env:
+      env_vars:
+        VERL_NEURON_ACTOR_CORE_ORDER: tp8_fsdp8
+        NKIRL_TOOL_FORMAT: hermes
