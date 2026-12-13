@@ -1,0 +1,12 @@
+defaults:
+- ppo_trainer
+- recipes: hotpotqa_8k
+- runtime: trn2_1node
+- override model_engine: torchtitan
+- _self_
+hydra:
+  searchpath:
+  - pkg://verl.trainer.config
+  run:
+    dir: ${oc.env:RUN_DIR}
+  output_subdir: .hydra

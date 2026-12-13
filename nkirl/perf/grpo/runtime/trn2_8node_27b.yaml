@@ -1,0 +1,37 @@
+# @package _global_
+defaults:
+- trn2_8node_common
+- _self_
+actor_rollout_ref:
+  actor:
+    torchtitan:
+      tensor_parallel_size: 4
+      data_parallel_shard_size: 16
+  rollout:
+    max_num_batched_tokens: 4096
+    enable_chunked_prefill: true
+    engine_kwargs:
+      vllm:
+        logprobs_mode: raw_logprobs
+        additional_config:
+          neuron_config:
+            num_batched_tokens_buckets:
+            - 4096
+            num_seqs_buckets:
+            - 1
+            - 2
+            - 4
+            - 8
+    top_k: 256
+    multi_turn:
+      format: qwen3_coder
+ray_kwargs:
+  ray_init:
+    runtime_env:
+      env_vars:
+        NKIRL_TOOL_FORMAT: qwen3_coder
+data:
+  train_files: ${oc.env:DATA_DIR}/train.parquet
+  val_files: ${oc.env:DATA_DIR}/val.parquet
+trainer:
+  experiment_name: qwen38_27b

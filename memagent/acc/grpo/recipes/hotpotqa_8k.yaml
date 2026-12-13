@@ -1,0 +1,80 @@
+# @package _global_
+data:
+  context_chunk_size: 4096
+  train_files: ${oc.env:DATA_DIR}/hotpotqa_train_32k.parquet
+  val_files: ${oc.env:DATA_DIR}/hotpotqa_dev.parquet
+  custom_cls:
+    path: /workspace/memagent/shared/dataset.py
+    name: HotpotQAMemAgentDataset
+  train_batch_size: 16
+  max_prompt_length: 6144
+  max_response_length: 2048
+  filter_overlong_prompts: true
+  truncation: center
+  return_raw_chat: true
+  shuffle: false
+  dataloader_num_workers: 0
+  apply_chat_template_kwargs:
+    enable_thinking: false
+algorithm:
+  adv_estimator: grpo
+  use_kl_in_reward: false
+  norm_adv_by_std_in_grpo: false
+  rollout_correction:
+    bypass_mode: false
+reward:
+  num_workers: 1
+  custom_reward_function:
+    path: pkg://uni_agent.framework.task_runner
+    name: score_from_runner_result
+actor_rollout_ref:
+  model:
+    path: ${oc.env:MODEL_DIR}
+  actor:
+    ppo_mini_batch_size: 16
+    use_kl_loss: true
+    kl_loss_coef: 0.001
+    clip_ratio_low: 0.2
+    clip_ratio_high: 0.2
+    loss_agg_mode: token-mean
+    entropy_coeff: 0
+    optim:
+      lr: 1.0e-06
+      lr_warmup_steps: 20
+  rollout:
+    n: 8
+    temperature: 1.0
+    top_k: -1
+    top_p: 1.0
+    prompt_length: 6144
+    response_length: 2048
+    multi_turn:
+      enable: true
+      max_parallel_calls: 1
+    custom:
+      agent_framework:
+        gateway_count: 1
+        log_dir: ${oc.env:RUN_DIR}/agent_logs
+        mask_unfinished_episode: false
+        agent_runners:
+          task:
+            runner_fqn: uni_agent.framework.task_runner.run_task
+            dispatch_mode: ray_task
+            max_concurrent_sessions: 128
+            trajectory_selection: all
+            runner_kwargs:
+              task_config_path: /workspace/memagent/shared/task_config.yaml
+              model_name: Qwen3-8B
+              report_reward: true
+trainer:
+  total_epochs: 1
+  total_training_steps: 100
+  project_name: neuron_hotpotqa
+  experiment_name: qwen3_8b_memagent
+  logger:
+  - console
+  val_before_train: true
+  test_freq: 10
+  save_freq: -1
+  max_actor_ckpt_to_keep: 1
+  resume_mode: disable

@@ -7,6 +7,17 @@ show how to use the base directly for development.
 **Host** commands run in your normal SSH terminal on the cluster.
 **Container** commands run in the shell opened by `docker/dev.sh` in step 4.
 
+## Platform images
+
+From the repository root, build the platform environment with the corresponding Dockerfile.
+
+```bash
+docker build --platform linux/amd64 -f docker/Dockerfile.trn2 --target base -t "$USER-rl:trn2-base" .
+docker build -f docker/Dockerfile.gpu --target base -t "$USER-rl:gpu-base" .
+```
+
+Each experiment’s `prepare_env.sh` builds its runnable image using the platform layers. Set `BASE_IMAGE` to reuse a separately tagged Trn2 base and `IMAGE` to name the runnable image. Building packages and running package checks requires access to the pinned upstream sources. CUDA execution requires the NVIDIA Container Toolkit and a CUDA 13 compatible driver.
+
 ## Develop in linked worktrees
 
 Run `docker/dev.sh` from the examples worktree and set `VERL_DEV_TORCHTITAN_DIR`
@@ -39,7 +50,7 @@ ls -l /dev/neuron0 /dev/neuron1 /dev/infiniband
 container. The recipe's hardware check enforces that driver version.
 
 Use the repository root as the working directory for all following host commands.
-The base build takes its inputs from the root `Dockerfile` and `docker/`.
+The base build takes its inputs from the shared `docker/Dockerfile.trn2` and `docker/`.
 
 ## 2. Prepare the editable source checkouts
 
@@ -86,7 +97,7 @@ with your own identifier. Keep this value in the host shell for subsequent steps
 
 ```bash
 export BASE_IMAGE=alice-neuron-rl:base
-docker build --platform linux/amd64 --progress=plain -t "$BASE_IMAGE" .
+docker build -f docker/Dockerfile.trn2 --target base --platform linux/amd64 --progress=plain -t "$BASE_IMAGE" .
 export VERL_DEV_IMAGE="$BASE_IMAGE"
 
 # Confirm the image exists and check its installed package versions.
@@ -121,7 +132,7 @@ The verl and vLLM ranges do not overlap. The image deliberately installs
 conflict with verl. End-to-end GRPO runs completed on Trainium2 with dense
 Qwen3-8B and Qwen3.8-27B at CP1 and CP2. Dense Qwen3-8B CP2 remains
 experimental because two parameter gradients exceeded the CP1 comparison
-tolerances. [Pinned packages](requirements.lock) · [Dense verification](../benchmarks/rl/README.md)
+tolerances. [Pinned packages](requirements.lock) · [Dense verification](../single_turn/perf/grpo/README.md)
 
 ## 4. Start the container and open its shell
 
@@ -179,8 +190,7 @@ Run the hardware check inside the container.
 python /opt/verl/build/check_sdk.py both --hardware
 ```
 
-For training, follow the build and run instructions for [GSM8K](../gsm8k/README.md)
-or [Qwen3.8](../qwen3_8/README.md). Both images inherit the shared base.
+For training, follow the [single-turn smoke guide](../single_turn/smoke/grpo/README.md).
 
 ## 6. Persistent files
 
@@ -279,7 +289,7 @@ image that uses it.
 **Host, from the repository root with `BASE_IMAGE` set:**
 
 ```bash
-docker build --platform linux/amd64 --progress=plain -t "$BASE_IMAGE" .
+docker build -f docker/Dockerfile.trn2 --target base --platform linux/amd64 --progress=plain -t "$BASE_IMAGE" .
 ```
 
 An existing container continues to use its original image. After a changed build,
@@ -316,5 +326,4 @@ default; the launcher exits with an instruction to set it when it is missing.
 
 The base image includes the pinned source snapshots. To open a shell using
 those sources, run `docker run --rm -it "$BASE_IMAGE" bash`. Use `docker/dev.sh`
-when developing against host checkouts. The [GSM8K](../gsm8k/README.md) and
-[Qwen3.8](../qwen3_8/README.md) guides cover standalone training.
+when developing against host checkouts. The [single-turn smoke guide](../single_turn/smoke/grpo/README.md) covers standalone training.

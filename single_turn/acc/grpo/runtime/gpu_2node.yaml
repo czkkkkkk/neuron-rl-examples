@@ -1,0 +1,22 @@
+# @package _global_
+defaults:
+- gpu_common
+- _self_
+actor_rollout_ref:
+  actor:
+    torchtitan:
+      data_parallel_size: 2
+      data_parallel_shard_size: 2
+  ref:
+    torchtitan:
+      data_parallel_size: 2
+      data_parallel_shard_size: 2
+  rollout:
+    n_gpus_per_node: 8
+    engine_kwargs:
+      vllm:
+        limit_mm_per_prompt:
+          image: 0
+          video: 0
+trainer:
+  n_gpus_per_node: 8
