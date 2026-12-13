@@ -6,6 +6,15 @@ application=$(basename "$(dirname "$(dirname "$experiment")")")
 location=${experiment#"$root/$application/"}
 storage=${WORK_PATH:-${VERL_DEV_STORAGE:-$root/.docker-data}}
 storage=$(realpath -m "$storage")
+read -ra docker <<< "${DOCKER:-docker}"
+
+# Replace this shell with a non-interactive Compose job. Render as the host user
+# so DOCKER="sudo -n docker" also receives the selected image.
+exec_job() {
+    local config project="${COMPOSE_PROJECT_NAME:-neuron-rl}-jobs"
+    config=$(JOB_IMAGE="$image" docker compose -p "$project" -f "$root/docker/compose.jobs.yaml" config) || return 1
+    exec "${docker[@]}" compose -p "$project" -f - run --rm --no-deps -T --interactive=false "$@" <<< "$config"
+}
 
 options() {
     extra=()
@@ -91,7 +100,7 @@ new_run() {
     config_mounts=()
     if [[ -f "$experiment/config.yaml" ]]; then
         for entry in config.yaml recipes runtime; do
-            config_mounts+=(--mount "type=bind,src=$experiment/$entry,dst=$config_dir/$entry,readonly")
+            config_mounts+=(-v "$experiment/$entry:$config_dir/$entry:ro")
         done
     fi
     local input path
@@ -109,19 +118,13 @@ new_run() {
     echo "Run directory: $run_dir"
 }
 
-neuron_devices() {
-    devices=(--device /dev/infiniband)
-    local i
-    for ((i=0; i<$1; i++)); do devices+=(--device "/dev/neuron$i"); done
-}
-
 # Shared Docker mount layout for the single-node Neuron GRPO launchers.
 neuron_run_mounts() {
     [[ -s "$model_path/config.json" && -s "$data_path/$1" && -s "$data_path/$2" ]] || {
         echo "Prepare the model and data with ./prepare_inputs.sh first" >&2; return 1;
     }
     new_run
-    docker image inspect --format '{{.Id}}' "$image" > "$run_dir/metadata/image-id"
+    "${docker[@]}" image inspect --format '{{.Id}}' "$image" > "$run_dir/metadata/image-id"
     mkdir -p "$storage/cache"
     mounts=("${config_mounts[@]}" -v "$model_path:/model:ro" -v "$data_path:/inputs:ro"
             -v "$run_dir:/runs" -v "$storage/cache:/cache")

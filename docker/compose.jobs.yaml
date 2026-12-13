@@ -1,0 +1,57 @@
+# One-off experiment containers. Host launchers supply the image, mounts and command.
+name: neuron-rl-jobs
+services:
+  cpu:
+    image: ${JOB_IMAGE:?Set JOB_IMAGE to the experiment image}
+    network_mode: bridge
+
+  trn2-2:
+    extends: cpu
+    init: true
+    network_mode: host
+    shm_size: 16g
+    ulimits:
+      memlock: -1
+    devices:
+      - /dev/infiniband
+      - /dev/neuron0
+      - /dev/neuron1
+
+  trn2-16:
+    extends: trn2-2
+    shm_size: 160g
+    devices:
+      - /dev/neuron2
+      - /dev/neuron3
+      - /dev/neuron4
+      - /dev/neuron5
+      - /dev/neuron6
+      - /dev/neuron7
+      - /dev/neuron8
+      - /dev/neuron9
+      - /dev/neuron10
+      - /dev/neuron11
+      - /dev/neuron12
+      - /dev/neuron13
+      - /dev/neuron14
+      - /dev/neuron15
+
+  trn2-benchmark:
+    extends: trn2-16
+    network_mode: bridge
+    shm_size: 16g
+
+  gpu-train:
+    extends: cpu
+    init: true
+    gpus: all
+    network_mode: host
+    ipc: host
+    shm_size: 128g
+    ulimits:
+      memlock: -1
+
+  gpu-eval:
+    extends: gpu-train
+    network_mode: bridge
+    shm_size: 40g

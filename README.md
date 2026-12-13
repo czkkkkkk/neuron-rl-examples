@@ -2,6 +2,18 @@
 
 Choose an experiment, enter its directory, and use its preparation, launch and evaluation scripts. Every Trn2 image uses [Dockerfile.trn2](docker/Dockerfile.trn2). CUDA baselines use [Dockerfile.gpu](docker/Dockerfile.gpu). Trn2 builds also read the sibling checkouts `../vllm-neuron`, `../torchtitan-neuron` and `../upstream-to-verl-hardware-plugin`. Each can be a linked Git worktree. [Source setup and path overrides](docker/README.md#2-select-the-source-checkouts)
 
+## Start a development container
+
+From the repository root on a Trainium2 host, start the Compose service and open a shell.
+
+```bash
+mkdir -p "${VERL_DEV_STORAGE:-.docker-data}"/{data,cache,runs}
+docker compose up -d --build trn2
+docker compose exec trn2 bash
+```
+
+Compose mounts the three sibling checkouts into the container so source edits are immediately visible. If you use Git inside a linked worktree, configure its metadata mounts before starting the service. [Worktree setup](docker/README.md#4-develop-in-the-container)
+
 ## Examples
 
 | Application | Experiment | Supported launch |
@@ -27,7 +39,7 @@ out="${WORK_PATH:-$(git rev-parse --show-toplevel)/.docker-data}/runs/gsm8k-smok
 ./evaluate.sh --run-dir "$out"
 ```
 
-The preparation scripts build the image and stage inputs once. Set `IMAGE` to select an image tag and `WORK_PATH` to choose persistent storage (default `.docker-data/` at the repository root). Set `MODEL_PATH` and `DATA_PATH` to reuse existing inputs. Use a shared absolute storage path for multi-node jobs.
+The preparation scripts build the image and stage inputs once. Experiment launchers use one-off Compose services with the devices and memory settings for each workload. Set `IMAGE` to select an image tag and `WORK_PATH` to choose persistent storage (default `.docker-data/` at the repository root). Set `MODEL_PATH` and `DATA_PATH` to reuse existing inputs. Use a shared absolute storage path for multi-node jobs.
 
 An experiment’s `recipes/` directory holds dataset, sampling, and measurement settings. Its `runtime/` directory holds the framework and hardware layout. Launchers accept `--recipe`, `--runtime`, `--model`, and `--run-dir`. For verl experiments, append Hydra overrides after those options. The run directory holds the logs, Hydra config, and input and image metadata. The C4 sweep writes a resolved config for each layout.
 

@@ -8,7 +8,7 @@ paths.
 
 ## 1. Check the host and enter the repository
 
-Running the examples requires a Linux Trainium2 host with Docker, Neuron driver
+Running the Trainium examples requires a Linux Trainium2 host with Docker Compose 2.30 or later, Neuron driver
 `2.32.6.0`, and EFA drivers/devices already installed. The image supplies userspace
 libraries. You can build the image on a host without Neuron devices.
 
@@ -19,6 +19,7 @@ libraries. You can build the image on a host without Neuron devices.
 cd /path/to/neuron-rl-examples
 
 docker info
+docker compose version
 cat /sys/module/neuron/version
 ls -l /dev/neuron0 /dev/neuron1 /dev/infiniband
 ```
@@ -68,7 +69,6 @@ build contexts. Choose your own image tag and project name on a shared host.
 export BASE_IMAGE="$USER-rl:trn2-base"
 export COMPOSE_PROJECT_NAME="$USER-neuron-rl"
 docker compose build trn2
-docker run --rm "$BASE_IMAGE" python /opt/verl/build/check_sdk.py both
 ```
 
 Leave `BASE_IMAGE` set to reuse this base in an experiment’s `prepare_env.sh`.
@@ -145,7 +145,7 @@ Start the service and open a shell. Use a distinct `COMPOSE_PROJECT_NAME` for
 each set of checkouts you want to run concurrently.
 
 ```bash
-docker compose up -d trn2
+docker compose up -d --build trn2
 docker compose exec trn2 bash
 ```
 
@@ -160,7 +160,7 @@ for repo in /workspace /opt/verl/sources/*; do git -C "$repo" status -sb; done
 The service exposes `/dev/neuron0`, `/dev/neuron1` and `/dev/infiniband`,
 with 16 GiB of shared memory and unlimited locked memory. Add device paths to
 the service’s `devices` list in a Compose override for larger interactive jobs.
-The [experiment launchers](../README.md#examples) select devices for each workload.
+The experiment scripts start one-off Compose jobs from their built images. Data preparation runs on CPU. The training and evaluation services select the devices, shared memory and networking for each workload. [Job services](compose.jobs.yaml) · [Experiments](../README.md#examples)
 
 Run Git commands in the mounted repositories to commit changes. For GitHub
 access, configure your Git author and run `gh auth login` and `gh auth setup-git`

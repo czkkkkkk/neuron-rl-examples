@@ -12,25 +12,21 @@ python3 "$experiment/benchmark.py" "${args[@]}" --dry-run >/dev/null
 [[ -f "$TORCHTITAN_DIR/torchtitan_neuron/models/qwen3_8/context_parallel.py" ]] || { echo "Missing Qwen3.8 support in $TORCHTITAN_DIR" >&2; exit 1; }
 new_run
 run=$run_dir
-container="c4-$(basename "$run")-$$"
 mkdir -p "$storage/cache"
-neuron_devices 16
 for repo in examples titan; do
     dir=$TORCHTITAN_DIR; if [[ $repo == examples ]]; then dir="$root"; fi
     git -C "$dir" rev-parse HEAD > "$run/$repo.revision"
     git -C "$dir" status --short > "$run/$repo.status"
     git -C "$dir" diff HEAD > "$run/$repo.patch"
 done
-docker image inspect --format '{{.Id}}' "$image" > "$run/image.id"
+"${docker[@]}" image inspect --format '{{.Id}}' "$image" > "$run/image.id"
 printf 'Benchmark results: %s\n' "$run"
-trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-docker run -d --init --name "$container" "${devices[@]}" --shm-size 16g --ulimit memlock=-1:-1 \
-    --mount "type=bind,src=$experiment,dst=/benchmark,readonly" \
-    --mount "type=bind,src=$(realpath "$TORCHTITAN_DIR"),dst=/opt/verl/sources/torchtitan-neuron,readonly" \
-    --mount "type=bind,src=$model_path,dst=/data/Qwen3.8-27B,readonly" \
-    --mount "type=bind,src=$(realpath "$storage/cache"),dst=/cache" --mount "type=bind,src=$run,dst=/runs" \
+exec_job -v "$experiment:/benchmark:ro" -v "$TORCHTITAN_DIR:/opt/verl/sources/torchtitan-neuron:ro" \
+    -v "$model_path:/data/Qwen3.8-27B:ro" -v "$storage/cache:/cache" -v "$run:/runs" \
     -e OMP_NUM_THREADS=1 -e TOKENIZERS_PARALLELISM=false -e HF_HUB_OFFLINE=1 \
     -e NEURON_USE_NKI_ALLTOALLV=0 -e NEURON_RT_MAP_HBM=1 -e NEURON_RT_ENABLE_P2P=0 -e FI_EFA_ENABLE_SHM_TRANSFER=0 \
-    --entrypoint sleep "$image" infinity >/dev/null
-docker exec "$container" neuron-ls -j > "$run/devices.json"
-docker exec -e VERL_NEURON_PROCESS_ROLE=trainer -e TORCH_DEVICE_BACKEND_AUTOLOAD=1 "$container" python /benchmark/benchmark.py --recipe "/benchmark/recipes/$recipe.yaml" --runtime "/benchmark/runtime/$runtime.yaml" "${extra[@]}"
+    --entrypoint bash trn2-benchmark -ec '
+        neuron-ls -j > /runs/devices.json
+        export VERL_NEURON_PROCESS_ROLE=trainer TORCH_DEVICE_BACKEND_AUTOLOAD=1
+        exec python /benchmark/benchmark.py "$@"
+    ' bash --recipe "/benchmark/recipes/$recipe.yaml" --runtime "/benchmark/runtime/$runtime.yaml" "${extra[@]}"

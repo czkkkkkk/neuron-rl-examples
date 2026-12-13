@@ -5,7 +5,8 @@
 #   bash ./eval.sh "gpu-8b-base-think0:$WORK_PATH/models/Qwen3-8B:$WORK_PATH/eval/inputs-8b-think0.json:-:1:8"
 set -euo pipefail
 : "${GPU_BASELINE_IMAGE:?}" "${WORK_PATH:?}"
-read -ra docker <<< "${DOCKER:-docker}"
+source "$(dirname "$0")/../../../docker/stages.sh"
+image=$GPU_BASELINE_IMAGE
 mkdir -p "$WORK_PATH/eval"
 names=(); trap 'for n in "${names[@]}"; do "${docker[@]}" rm -f "$n" >/dev/null 2>&1 || true; done' EXIT
 trap 'exit 143' TERM INT
@@ -19,11 +20,11 @@ for spec in "$@"; do
         cname=gsm8k-4k-geval-$$-$name-$k; names+=("$cname")
         pol=(); [[ $policy != - ]] && pol=(--policy-id "$policy")
         # Select GPUs inside the container: --gpus device=<list> did not isolate replicas on our hosts.
-        "${docker[@]}" run --name "$cname" --init --rm --user "$(id -u):$(id -g)" --gpus all \
-            -e CUDA_VISIBLE_DEVICES="$(seq -s, $gpu $((gpu + tp - 1)))" --ipc=host --shm-size=40g --ulimit memlock=-1:-1 \
+        exec_job --name "$cname" --user "$(id -u):$(id -g)" \
+            -e CUDA_VISIBLE_DEVICES="$(seq -s, $gpu $((gpu + tp - 1)))" \
             -v "$(realpath "$model"):/model:ro" -v "$(realpath "$inputs"):/inputs.json:ro" -v "$(realpath "$WORK_PATH/eval"):/results" \
             -e HOME=/tmp -e HF_HUB_OFFLINE=1 -e OMP_NUM_THREADS=2 -e VLLM_WORKER_MULTIPROC_METHOD=spawn \
-            "$GPU_BASELINE_IMAGE" python3 -u /workspace/single_turn/datasets/gsm8k/evaluate.py score \
+            gpu-eval python3 -u /workspace/single_turn/datasets/gsm8k/evaluate.py score \
             --model /model --inputs /inputs.json --output "/results/$name-$start.jsonl" "${pol[@]}" \
             --tp "$tp" --start "$start" --count "$per" > "$WORK_PATH/eval/$name-$start.log" 2>&1 &
         pids+=($!); gpu=$((gpu + tp))
