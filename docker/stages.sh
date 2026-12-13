@@ -12,7 +12,7 @@ read -ra docker <<< "${DOCKER:-docker}"
 # so DOCKER="sudo -n docker" also receives the selected image.
 exec_job() {
     local config project="${COMPOSE_PROJECT_NAME:-neuron-rl}-jobs"
-    config=$(JOB_IMAGE="$image" docker compose -p "$project" -f "$root/docker/compose.jobs.yaml" config) || return 1
+    config=$(JOB_IMAGE="$image" docker compose -p "$project" -f "$root/compose.yaml" --profile jobs config) || return 1
     exec "${docker[@]}" compose -p "$project" -f - run --rm --no-deps -T --interactive=false "$@" <<< "$config"
 }
 

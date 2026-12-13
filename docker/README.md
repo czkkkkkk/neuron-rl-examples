@@ -160,7 +160,17 @@ for repo in /workspace /opt/verl/sources/*; do git -C "$repo" status -sb; done
 The service exposes `/dev/neuron0`, `/dev/neuron1` and `/dev/infiniband`,
 with 16 GiB of shared memory and unlimited locked memory. Add device paths to
 the service’s `devices` list in a Compose override for larger interactive jobs.
-The experiment scripts start one-off Compose jobs from their built images. Data preparation runs on CPU. The training and evaluation services select the devices, shared memory and networking for each workload. [Job services](compose.jobs.yaml) · [Experiments](../README.md#examples)
+Both the development container and experiment jobs are defined in the root
+`compose.yaml`. A plain `docker compose up -d` starts the `trn2` development
+service. The experiment scripts select a service from the `jobs` profile and
+supply the built image, mounts and command. After building the default GSM8K
+smoke image, you can check it on CPU from the repository root:
+
+```bash
+docker compose run --rm cpu python /opt/verl/build/check_sdk.py both
+```
+
+Set `JOB_IMAGE` to check a different image. [Compose services](../compose.yaml) · [Experiments](../README.md#examples)
 
 Run Git commands in the mounted repositories to commit changes. For GitHub
 access, configure your Git author and run `gh auth login` and `gh auth setup-git`

@@ -1,5 +1,16 @@
+x-two-neuron-devices: &two-neuron-devices
+  init: true
+  shm_size: 16gb
+  ulimits:
+    memlock: -1
+  devices:
+    - /dev/neuron0
+    - /dev/neuron1
+    - /dev/infiniband
+
 services:
   trn2:
+    <<: *two-neuron-devices
     image: ${BASE_IMAGE:-${VERL_DEV_IMAGE:-${USER:-neuron}-rl:trn2-base}}
     platform: linux/amd64
     build:
@@ -10,16 +21,8 @@ services:
         upstream-to-verl-hardware-plugin: &plugin ${VERL_DEV_PLUGIN_DIR:-../upstream-to-verl-hardware-plugin}
         torchtitan-neuron: &torchtitan ${VERL_DEV_TORCHTITAN_DIR:-../torchtitan-neuron}
         vllm-neuron: &vllm ${VERL_DEV_VLLM_DIR:-../vllm-neuron}
-    init: true
     working_dir: /workspace
     command: sleep infinity
-    shm_size: 16gb
-    ulimits:
-      memlock: -1
-    devices:
-      - /dev/neuron0
-      - /dev/neuron1
-      - /dev/infiniband
     volumes:
       - .:/workspace
       - type: bind
@@ -37,3 +40,54 @@ services:
       - ${VERL_DEV_STORAGE:-./.docker-data}/data:/data
       - ${VERL_DEV_STORAGE:-./.docker-data}/cache:/cache
       - ${VERL_DEV_STORAGE:-./.docker-data}/runs:/runs
+
+  # Experiment launchers set JOB_IMAGE and select a job service explicitly.
+  cpu:
+    profiles: [jobs]
+    image: ${JOB_IMAGE:-${USER:-neuron}-rl:single_turn-smoke-grpo-trn2}
+    network_mode: bridge
+
+  trn2-2:
+    extends: cpu
+    <<: *two-neuron-devices
+    network_mode: host
+
+  trn2-16:
+    extends: trn2-2
+    shm_size: 160g
+    devices:
+      - /dev/neuron2
+      - /dev/neuron3
+      - /dev/neuron4
+      - /dev/neuron5
+      - /dev/neuron6
+      - /dev/neuron7
+      - /dev/neuron8
+      - /dev/neuron9
+      - /dev/neuron10
+      - /dev/neuron11
+      - /dev/neuron12
+      - /dev/neuron13
+      - /dev/neuron14
+      - /dev/neuron15
+
+  trn2-benchmark:
+    extends: trn2-16
+    network_mode: bridge
+    shm_size: 16g
+
+  gpu-train:
+    extends: cpu
+    image: ${JOB_IMAGE:-${USER:-neuron}-rl:single_turn-acc-grpo-gpu}
+    init: true
+    gpus: all
+    network_mode: host
+    ipc: host
+    shm_size: 128g
+    ulimits:
+      memlock: -1
+
+  gpu-eval:
+    extends: gpu-train
+    network_mode: bridge
+    shm_size: 40g
