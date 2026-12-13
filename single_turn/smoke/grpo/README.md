@@ -1,6 +1,6 @@
 # GSM8K GRPO smoke runs on Trn2
 
-Run from this directory on an exclusive Trn2 host. The default Qwen3-0.6B run uses two Neuron devices and two GRPO steps. Qwen3.8-27B uses all 16 devices, four TP8 rollout replicas, the V2 model runner, and three GRPO steps. Each model selects its own recipe and runtime by default.
+Run from this directory on an exclusive Trn2 host. Both models can access all 16 Trainium2 devices. The default Qwen3-0.6B smoke runtime uses TP2 for the actor and rollout and runs two GRPO steps. Qwen3.8-27B uses all 16 devices, four TP8 rollout replicas, the V2 model runner, and three GRPO steps. Each model selects its own recipe and runtime by default.
 
 ```bash
 ./prepare_env.sh
@@ -17,4 +17,4 @@ For the 27B run, pass `--model Qwen3.8-27B` to preparation and launch. Use `CONT
     trainer.total_training_steps=20 trainer.test_freq=5
 ```
 
-A standalone image includes the sources and configs. With the prepared data and cache mounted, its default command or `verl-neuron gsm8k` runs the small example and `verl-neuron check --hardware` checks the SDK. In an editable environment use `bash docker/dev.sh verl-neuron gsm8k` from the repository root. [Historical 0.6B validation](RESULTS.md) · [Host setup](../../../docker/README.md)
+The launch scripts start a one-off Compose job from the experiment image and mount the prepared inputs and cache. To run the small example against live checkouts, start the `trn2` development service and run `docker compose exec trn2 bash single_turn/smoke/grpo/entrypoint.sh gsm8k` from the repository root. [Historical 0.6B validation](RESULTS.md) · [Host setup](../../../docker/README.md)

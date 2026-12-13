@@ -1,6 +1,6 @@
 #!/bin/bash
 # Qwen3.8-27B GPU baseline on two 8-GPU nodes (actor TP4 x FSDP2 on one, 8 x TP1 vLLM on the other) in one Ray
-# cluster; the first node is the Ray head and runs the verl driver. Needs Docker with the NVIDIA toolkit on both.
+# cluster; the first node is the Ray head and runs the verl driver. Needs Docker Compose and the NVIDIA toolkit on both.
 # Optional: IMAGE_TAR (docker load if the image is missing), LOCAL_MODEL_ROOT (node-local model copy).
 #SBATCH -J gsm8k-4k-gpu2
 #SBATCH -N 2

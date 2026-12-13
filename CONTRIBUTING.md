@@ -17,9 +17,9 @@ The `staging-2.34` branches track the Neuron SDK 2.34 release that the shared
 a new `staging-<sdk version>` branch (for example `staging-2.35`) and update
 this guide and the Docker guide to point to it.
 
-The development launcher mounts sibling checkouts named `torchtitan-neuron`,
-`vllm-neuron`, and `upstream-to-verl-hardware-plugin`. Keep your clones at
-those names so edits and commits persist in the host repositories.
+Docker Compose mounts sibling checkouts named `torchtitan-neuron`,
+`vllm-neuron`, and `upstream-to-verl-hardware-plugin`. For other locations, select your worktrees using the
+[source directory overrides](docker/README.md#2-select-the-source-checkouts).
 
 ## Development workflow
 
@@ -31,8 +31,9 @@ base branch from the table above.
    vllm-neuron), or `main` (neuron-rl-examples).
 2. Create a feature branch from the base branch, for example
    `git switch -c <your-alias>/<short-topic> staging-2.34`.
-3. Make your change, then test it in the development container
-   (`bash docker/dev.sh`). Describe what you ran and the result in the PR.
+3. Make your change, then test it in the development container with
+   `docker compose exec trn2 bash`. Describe what you ran and the result in the PR.
+   [Container setup](docker/README.md#4-develop-in-the-container)
 4. Open a PR against the base branch of the development repository, not
    against `main` or any upstream repository.
 5. Get a review, then merge.
