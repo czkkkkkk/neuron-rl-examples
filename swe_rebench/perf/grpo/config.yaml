@@ -1,0 +1,133 @@
+# verl configuration shared by both models. The recipe (recipes/, recipes=<name>) sets the workload: turns,
+# context frame, batch and steps. The runtime (runtime/, runtime=<name>) sets the model's layouts and rollout
+# servers. Both are applied after this file.
+defaults:
+  - ppo_trainer
+  - _self_
+  - recipes: swe_rebench_16k
+  - runtime: trn2_qwen3_32b
+  - override model_engine: torchtitan
+
+hydra:
+  searchpath:
+    - pkg://verl.trainer.config
+
+data:
+  train_files: ${oc.env:DATA_PATH}
+  val_files: ${oc.env:DATA_PATH}
+  shuffle: false
+  filter_overlong_prompts: true
+  truncation: error
+  return_raw_chat: true
+  dataloader_num_workers: 0
+
+algorithm:
+  adv_estimator: grpo
+  use_kl_in_reward: false
+  norm_adv_by_std_in_grpo: false
+  rollout_correction:
+    bypass_mode: false
+
+actor_rollout_ref:
+  hybrid_engine: false
+  model:
+    path: ${oc.env:MODEL_DIR}
+    use_remove_padding: false
+    use_fused_kernels: false
+  actor:
+    ppo_micro_batch_size_per_gpu: 1
+    use_dynamic_bsz: false
+    use_kl_loss: false
+    clip_ratio_low: 0.2
+    clip_ratio_high: 0.2
+    loss_agg_mode: token-mean
+    entropy_coeff: 0
+    optim:
+      lr: 1.0e-6
+    torchtitan: &neuron_engine
+      _target_: verl_hardware_plugin.accelerators.neuron.engines.config.NeuronTorchtitanEngineConfig
+      attn_type: sdpa
+      spmd_backend: default
+      dtype: bfloat16
+      use_remove_padding: false
+      activation_checkpoint: full
+      use_torch_compile: true
+      data_parallel_replicate_size: 1
+      log_prob_chunk_size: 1024
+      param_offload: false
+      optimizer_offload: false
+  ref:
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    torchtitan:
+      <<: *neuron_engine
+      forward_only: true
+  rollout:
+    name: vllm
+    tensor_model_parallel_size: 8
+    dtype: bfloat16
+    load_format: auto
+    temperature: 1.0
+    top_p: 1.0
+    calculate_log_probs: false
+    log_prob_micro_batch_size_per_gpu: 1
+    log_prob_use_dynamic_bsz: false
+    enable_sleep_mode: false
+    free_cache_engine: false
+    enable_prefix_caching: false
+    enable_chunked_prefill: true
+    # As in rollout-only mode: the KV budget is then capped by swe_bench.kv_cap_fraction (rl.sh exports it).
+    gpu_memory_utilization: 0.92
+    multi_turn:
+      enable: true
+      max_parallel_calls: 1
+    agent:
+      num_workers: 1
+      agent_loop_manager_class: uni_agent.framework.entry.AgentFrameworkRolloutAdapter
+    custom:
+      agent_framework:
+        gateway_count: 4
+        log_dir: ${oc.env:RUN_DIR}/agent_logs
+        mask_unfinished_episode: false
+        agent_runners:
+          task:
+            runner_fqn: uni_agent.framework.task_runner.run_task
+            dispatch_mode: ray_task
+            max_concurrent_sessions: 256
+            trajectory_selection: all
+            session_timeout_seconds: ${swe_bench.episode_timeout_s}
+            runner_kwargs:
+              task_config_path: ${oc.env:TASK_CONFIG}
+              model_name: ${oc.env:SERVED_MODEL_NAME}
+              report_reward: true
+    checkpoint_engine:
+      backend: neuron_nixl
+      custom_backend_module: verl_hardware_plugin.accelerators.neuron.weight_sync.checkpoint_engine
+      update_weights_bucket_megabytes: 512
+      engine_kwargs:
+        neuron_nixl:
+          timeout_s: 7200
+
+reward:
+  num_workers: 1
+  # The episode reward is uni-agent's: the SWE-rebench tests run inside the sandbox by the task runner.
+  custom_reward_function:
+    path: pkg://uni_agent.framework.task_runner
+    name: score_from_runner_result
+
+trainer:
+  device: neuron
+  use_v1: true
+  total_epochs: 1
+  project_name: swe_rebench_benchmark
+  experiment_name: swe_rebench_${swe_bench.model}_${swe_bench.frame}
+  logger: [console, file]
+  val_before_train: false
+  test_freq: -1
+  save_freq: -1
+  resume_mode: disable
+  v1:
+    trainer_mode: separate_async
+    separate_async:
+      parameter_sync_step: 1
+      num_warmup_batches: 0

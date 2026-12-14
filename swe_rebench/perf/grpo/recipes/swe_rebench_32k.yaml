@@ -1,0 +1,32 @@
+# @package _global_
+# SWE-rebench at 32K, the Qwen3-32B native window: 16 turns, 8,192 tokens per turn. Rollout-only reference: the
+# 32K actor update does not fit one trn2 node (use swe_rebench_16k for RL and train runs).
+swe_bench:
+  frame: 32k
+  max_steps: 16
+  max_tokens_per_turn: 8192
+  sandbox_runtime_timeout: 7200   # must outlive episode_timeout_s: the sandbox container exits when its sleep ends
+  # An episode still running after this long is cancelled (uni-agent session timeout; rollout mode: level timeout)
+  episode_timeout_s: 3600
+
+data:
+  train_batch_size: 16
+  max_prompt_length: 4096
+  max_response_length: 28672
+
+actor_rollout_ref:
+  actor:
+    ppo_mini_batch_size: 16
+    torchtitan:
+      max_seq_len: 32768
+  ref:
+    torchtitan:
+      max_seq_len: 32768
+  rollout:
+    n: 4
+    prompt_length: 4096
+    response_length: 28672
+    max_model_len: 32768
+
+trainer:
+  total_training_steps: 3

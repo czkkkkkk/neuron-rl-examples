@@ -25,6 +25,7 @@ Compose mounts the three sibling checkouts into the container so source edits ar
 | Single-turn | [GSM8K staleness study](single_turn/acc/grpo/STALENESS.md) | Qwen3-8B on one Trn2, with a one-node GPU reference |
 | MemAgent | [HotpotQA multi-turn GRPO](memagent/acc/grpo/README.md) | Qwen3-8B on one Trn2 |
 | NKIRL | [Kernel-generation GRPO performance](nkirl/perf/grpo/README.md) | Qwen3-32B or Qwen3.8-27B on an existing eight-node Trn2 Ray cluster |
+| SWE-rebench | [Agentic software-engineering GRPO performance](swe_rebench/perf/grpo/README.md) | Qwen3-32B on two Trn2 nodes or Qwen3.8-27B on three, over ssh or Slurm |
 
 ## Running an experiment
 

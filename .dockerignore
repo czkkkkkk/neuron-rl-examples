@@ -20,5 +20,12 @@
 !nkirl/**/*.py
 !nkirl/**/*.yaml
 !nkirl/**/*.sh
+!swe_rebench/
+!swe_rebench/**/
+!swe_rebench/**/*.py
+!swe_rebench/**/*.yaml
+!swe_rebench/**/*.sh
+!swe_rebench/**/*.patch
+!swe_rebench/**/*.txt
 **/__pycache__/
 **/runs/

@@ -1,0 +1,59 @@
+# @package _global_
+# Qwen3.8-27B (text) on trn2.48xlarge: one actor node (TP4 x CP16) and two rollout nodes (2 x 8 TP8 vllm-neuron
+# replicas, 4 sequences each: at 64K the pool holds all 64 episodes of a step in one wave).
+swe_bench:
+  model: qwen38_27b
+  checkpoint: Qwen3.8-27B
+  served_model_name: Qwen3.8-27B
+  # Each CP group on one torus row (deps/plugin_core_order.py): in rank order the first backward all-to-all fails
+  actor_core_order: tp4_cp16
+  rollout_nodes: 2
+  replicas_per_node: 8
+  kv_cap_fraction: 0.5
+  server_args: [--tool-call-parser, qwen3_coder, --hf-overrides,
+    '{"architectures": ["Qwen3_5ForCausalLM"], "sampling_vocab_size": 248077, "suppressed_token_ids": [248056, 248057]}']
+  server_env: {VLLM_USE_V2_MODEL_RUNNER: "1"}
+
+actor_rollout_ref:
+  actor:
+    torchtitan:
+      tensor_parallel_size: 4
+      context_parallel_size: 16
+      data_parallel_size: 1
+      data_parallel_shard_size: 1
+      # Rungs are safe here: with one data-parallel shard every rank pads the same micro-batch to the same rung.
+      # Short rows then skip the full frame (whose per-rank 8K x vocab/TP logits ran out of memory at 128K).
+      seq_buckets: ${swe_bench.seq_rungs}
+      # The 128K backward ran out of device memory with the Adam state on device (1 GB request: one CP rank's
+      # 8K x vocab/TP logits); offload it.
+      optimizer_offload: true
+  ref:
+    torchtitan:
+      tensor_parallel_size: 4
+      context_parallel_size: 16
+      data_parallel_size: 1
+      data_parallel_shard_size: 1
+      seq_buckets: ${swe_bench.seq_rungs}
+  rollout:
+    nnodes: 2
+    n_gpus_per_node: 64
+    # The V2 device sampler considers at most 256 candidates. Make that policy explicit.
+    top_k: 256
+    max_num_batched_tokens: 2048
+    max_num_seqs: 4
+    # RL mode also keeps NIXL weight-sync buffers on the rollout cores; at 0.92 a replica ran out of device memory
+    # while serving. The KV admission limit at 128K stays at 2 sequences per replica either way.
+    gpu_memory_utilization: 0.85
+    multi_turn:
+      format: qwen3_coder
+    engine_kwargs:
+      vllm:
+        logprobs_mode: raw_logprobs
+        additional_config:
+          neuron_config:
+            num_batched_tokens_buckets: [128, 512, 2048]
+            num_seqs_buckets: [1, 2, 4]
+
+trainer:
+  nnodes: 1
+  n_gpus_per_node: 64
