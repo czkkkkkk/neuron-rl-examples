@@ -1,0 +1,35 @@
+# @package _global_
+# SWE-rebench at 128K: 80 turns, 8,192 tokens per turn (the SWE-rebench leaderboard context; Nebius RL stage 2).
+# Rollout-only reference: the 128K actor update does not fit one trn2 node (use swe_rebench_64k for RL and train runs).
+# 16 prompts x 4 samples: stock verl needs train_batch_size * n divisible by the actor's 64 cores.
+swe_bench:
+  frame: 128k
+  max_steps: 80
+  max_tokens_per_turn: 8192
+  sandbox_runtime_timeout: 25200   # must outlive episode_timeout_s: the sandbox container exits when its sleep ends
+  # An episode still running after this long is cancelled (uni-agent session timeout; rollout mode: level timeout)
+  episode_timeout_s: 21600
+  # Training sequence rungs below max_seq_len, for layouts with one data-parallel shard (see the runtime)
+  seq_rungs: "16384,32768,65536"
+
+data:
+  train_batch_size: 16
+  max_prompt_length: 4096
+  max_response_length: 126976
+
+actor_rollout_ref:
+  actor:
+    ppo_mini_batch_size: 16
+    torchtitan:
+      max_seq_len: 131072
+  ref:
+    torchtitan:
+      max_seq_len: 131072
+  rollout:
+    n: 4
+    prompt_length: 4096
+    response_length: 126976
+    max_model_len: 131072
+
+trainer:
+  total_training_steps: 3

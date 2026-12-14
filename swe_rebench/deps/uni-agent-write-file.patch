@@ -1,0 +1,159 @@
+Backport of two uni-agent fixes onto v0.1.1 (1fd09f8d), uni_agent/ only, applied by deps/install.sh:
+  91db9e0 [sandbox] fix: stream Docker file writes through stdin (#305)
+  ee49233 [sandbox] fix: chunk large write_file payloads to avoid E2BIG (#325)
+Without them a large str_replace_editor write fails with [Errno 7] Argument list too long, which
+Qwen3.8 at 64K hits regularly.
+
+diff --git a/uni_agent/sandbox/docker.py b/uni_agent/sandbox/docker.py
+index f08d041..3d3de0e 100644
+--- a/uni_agent/sandbox/docker.py
++++ b/uni_agent/sandbox/docker.py
+@@ -69,25 +69,53 @@ class DockerSandbox(Sandbox):
+             **config.sandbox_kwargs,
+         )
+ 
+-    async def _run_docker(self, *args: str, timeout: float | None = None) -> ExecResult:
++    async def _run_docker(
++        self, *args: str, timeout: float | None = None, input_data: bytes | None = None
++    ) -> ExecResult:
+         try:
+             proc = await asyncio.create_subprocess_exec(
+                 self.docker_binary,
+                 *args,
++                stdin=asyncio.subprocess.PIPE if input_data is not None else None,
+                 stdout=asyncio.subprocess.PIPE,
+                 stderr=asyncio.subprocess.PIPE,
+             )
+         except FileNotFoundError as exc:
+             raise RuntimeError(f"Docker executable {self.docker_binary!r} was not found") from exc
+ 
++        async def communicate() -> tuple[bytes, bytes]:
++            try:
++                return await proc.communicate(input=input_data)
++            finally:
++                if proc.stdin is not None:
++                    # Python 3.10 communicate() closes stdin without observing its
++                    # close waiter, which can retain a BrokenPipeError after kill.
++                    try:
++                        await proc.stdin.wait_closed()
++                    except (BrokenPipeError, ConnectionResetError):
++                        pass
++
++        communication = asyncio.create_task(communicate())
+         try:
+-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+-        except asyncio.TimeoutError:
++            stdout, stderr = await asyncio.wait_for(asyncio.shield(communication), timeout=timeout)
++        except (asyncio.TimeoutError, asyncio.CancelledError):
+             try:
+                 proc.kill()
+             except ProcessLookupError:
+                 pass
+-            await proc.communicate()
++            # Reap the client even if the caller is cancelled again during cleanup.
++            cleanup = communication
++            cancelled_during_cleanup = False
++            while not cleanup.done():
++                try:
++                    await asyncio.shield(cleanup)
++                except asyncio.CancelledError:
++                    cancelled_during_cleanup = True
++            cleanup.result()
++            # A timeout may have started cleanup before the caller cancelled.
++            # Preserve that later cancellation instead of making it retryable.
++            if cancelled_during_cleanup:
++                raise asyncio.CancelledError from None
+             raise
+ 
+         return ExecResult(
+@@ -199,6 +227,28 @@ class DockerSandbox(Sandbox):
+         args.extend(argv)
+         return await self._run_docker(*args, timeout=timeout)
+ 
++    async def write_file(self, path: str, content: bytes | str) -> None:
++        """Write through stdin so file contents never consume the host's argv limit.
++
++        Like the base implementation, this overwrites in place and is not atomic.
++        Cancellation reaps the Docker client; the owner must still stop the sandbox
++        to guarantee that container-side work has ended.
++        """
++        data = content.encode("utf-8") if isinstance(content, str) else content
++        result = await self._run_docker(
++            "exec",
++            "-i",
++            self._require_container(),
++            "bash",
++            "-c",
++            'mkdir -p -- "$(dirname -- "$1")" && cat > "$1"',
++            "uni-agent-write-file",
++            path,
++            input_data=data,
++        )
++        if result.exit_code != 0:
++            raise RuntimeError(f"write_file {path!r} failed: {result.stderr.strip() or result.stdout.strip()}")
++
+     async def upload_file(self, local_file: Path | str, remote_file: str) -> None:
+         container = self._require_container()
+         parent = str(PurePosixPath(remote_file).parent)
+diff --git a/uni_agent/sandbox/base.py b/uni_agent/sandbox/base.py
+index 4a356cc..8cfe95d 100644
+--- a/uni_agent/sandbox/base.py
++++ b/uni_agent/sandbox/base.py
+@@ -30,6 +30,11 @@ logger = logging.getLogger(__name__)
+ 
+ _EXECUTABLE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+ 
++# Base64 characters per staged write_file chunk. The kernel caps a single argv
++# entry (MAX_ARG_STRLEN = 32 * page size, 128 KiB on 4 KiB-page hosts), so keep
++# each chunk well below that even after shell quoting overhead.
++_WRITE_FILE_B64_CHUNK_SIZE = 48 * 1024
++
+ 
+ def _to_str(data: str | bytes | None) -> str:
+     if data is None:
+@@ -559,14 +564,40 @@ class Sandbox(abc.ABC):
+         return base64.b64decode(res.stdout)
+ 
+     async def write_file(self, path: str, content: bytes | str) -> None:
+-        """Write ``content`` to ``path`` (floor: ``base64 -d`` over exec)."""
++        """Write ``content`` to ``path`` (floor: ``base64 -d`` over exec).
++
++        Large payloads are staged through a temporary base64 file in chunks:
++        inlining the whole payload as one argv entry fails with E2BIG before
++        the command ever runs.
++        """
+         data = content.encode("utf-8") if isinstance(content, str) else content
+         b64 = base64.b64encode(data).decode("ascii")
+         q = shlex.quote(path)
+-        script = f'mkdir -p "$(dirname {q})" && printf %s {shlex.quote(b64)} | base64 -d > {q}'
+-        res = await self.exec_shell(script)
+-        if res.exit_code != 0:
+-            raise RuntimeError(f"write_file {path!r} failed: {res.stderr.strip()}")
++        if len(b64) <= _WRITE_FILE_B64_CHUNK_SIZE:
++            script = f'mkdir -p "$(dirname {q})" && printf %s {shlex.quote(b64)} | base64 -d > {q}'
++            res = await self.exec_shell(script)
++            if res.exit_code != 0:
++                raise RuntimeError(f"write_file {path!r} failed: {res.stderr.strip()}")
++            return
++        # Stage chunks in /tmp, then decode in one shot; a read-only target
++        # directory does not break large writes to a writable file.
++        tmp = shlex.quote(f"/tmp/uni-agent-{uuid.uuid4().hex[:8]}.b64")
++        try:
++            for index, offset in enumerate(range(0, len(b64), _WRITE_FILE_B64_CHUNK_SIZE)):
++                chunk = shlex.quote(b64[offset : offset + _WRITE_FILE_B64_CHUNK_SIZE])
++                redirect = ">" if index == 0 else ">>"
++                prefix = f'mkdir -p "$(dirname {q})" && ' if index == 0 else ""
++                res = await self.exec_shell(f"{prefix}printf %s {chunk} {redirect} {tmp}")
++                if res.exit_code != 0:
++                    raise RuntimeError(f"write_file {path!r} failed: {res.stderr.strip()}")
++            res = await self.exec_shell(f"base64 -d {tmp} > {q}")
++            if res.exit_code != 0:
++                raise RuntimeError(f"write_file {path!r} failed: {res.stderr.strip()}")
++        finally:
++            try:
++                await asyncio.shield(self.exec_shell(f"rm -f {tmp}"))
++            except Exception:
++                logger.warning("write_file failed to clean temp file for %r", path, exc_info=True)
+ 
+     async def upload(self, local_path: Path | str, remote_path: str) -> None:
+         """Upload a host file or directory tree into the sandbox.

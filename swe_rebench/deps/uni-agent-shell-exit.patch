@@ -1,0 +1,184 @@
+uni-agent fix (not upstream; v0.1.1 and main b826787 have the same code), uni_agent/ plus a unit test, applied by
+deps/install.sh after uni-agent-write-file.patch: the tmux shell recovers when the shell itself exits mid-command.
+If the model runs `set -e` (or `exit`) in the persistent shell, a later failing command ends bash, the
+only tmux session closes and the tmux server exits. TmuxShell then polls for an exit-code file that never
+appears and, at the command timeout, interrupt() raises "send_keys failed: no server running", ending the
+episode as unknown_error (2 of 192 Qwen3.8 64K RL episodes). With the patch the poll loop notices the
+missing session, a new shell is started, and the model gets an observation saying the shell was reset.
+
+diff --git a/tests/uni_agent/tools/test_shell_channel.py b/tests/uni_agent/tools/test_shell_channel.py
+index dc547d1..9c3c91a 100644
+--- a/tests/uni_agent/tools/test_shell_channel.py
++++ b/tests/uni_agent/tools/test_shell_channel.py
+@@ -119,3 +119,49 @@ async def test_run_marks_timeout_even_when_interrupt_reports_an_exit_code(
+ 
+     assert result.timed_out is True
+     assert result.exit_code == 130
++
++
++class ExitedShellBackend(RecordingBackend):
++    """A backend whose tmux session is gone: the wait slice reports it, has-session fails."""
++
++    def __init__(self) -> None:
++        super().__init__()
++        self.shell_scripts: list[str] = []
++
++    async def exec(self, argv: list[str], **kwargs: Any) -> ExecResult:
++        self.exec_calls.append(list(argv))
++        if "has-session" in argv:
++            return ExecResult(exit_code=1, stdout="", stderr="no server running")
++        return ExecResult(exit_code=0, stdout="partial\n" if argv[0] == "cat" else "", stderr="")
++
++    async def exec_shell(self, script: str, **kwargs: Any) -> ExecResult:
++        self.shell_scripts.append(script)
++        return ExecResult(exit_code=0, stdout="__uni_agent_shell_gone__\n", stderr="")
++
++
++@pytest.mark.cpu
++@pytest.mark.level0
++@pytest.mark.asyncio
++async def test_run_restarts_shell_that_exited_mid_command(monkeypatch: pytest.MonkeyPatch):
++    backend = ExitedShellBackend()
++    channel = TmuxShell(backend, session_id="test-session")  # type: ignore[arg-type]
++    starts: list[bool] = []
++
++    async def poll(_command_id: int) -> None:
++        return None
++
++    async def start() -> None:
++        starts.append(True)
++
++    monkeypatch.setattr(channel, "poll", poll)
++    monkeypatch.setattr(channel, "start", start)
++
++    result = await channel.run("set -e; false", timeout=120.0)
++
++    assert result.shell_exited is True
++    assert result.timed_out is False
++    assert result.exit_code is None
++    assert result.stdout == "partial\n"
++    assert starts == [True]
++    assert len(backend.shell_scripts) == 1
++    assert not any("send-keys" in call and "C-c" in call for call in backend.exec_calls)
+diff --git a/uni_agent/tools/shell.py b/uni_agent/tools/shell.py
+index 65311a0..f2f3f5b 100644
+--- a/uni_agent/tools/shell.py
++++ b/uni_agent/tools/shell.py
+@@ -41,6 +41,9 @@ class CommandResult:
+     start_time: float
+     end_time: float
+     timed_out: bool = False
++    # The shell itself ended mid-command (``exit``, or ``set -e`` plus a failing
++    # command) and a fresh one was started; cwd / exports / options are reset.
++    shell_exited: bool = False
+ 
+     @property
+     def duration(self) -> float:
+@@ -235,6 +238,10 @@ class TmuxShell:
+             self._tmux("set-option", "-g", "history-limit", "1000000")
+         )
+ 
++    async def alive(self) -> bool:
++        res = await self.backend.exec(self._tmux("has-session", "-t", self.session_id))
++        return res.exit_code == 0
++
+     async def close(self) -> None:
+         await self.backend.exec(self._tmux("kill-session", "-t", self.session_id))
+         await self.backend.exec(["rm", "-rf", self._dir])
+@@ -274,7 +281,9 @@ class TmuxShell:
+         out, err, _ = self._paths(cid)
+         chan = self._chan(cid)
+         timed_out = False
++        shell_exited = False
+         code: int | None = None
++        sock = shlex.quote(self._sock)
+ 
+         while True:
+             code = await self.poll(cid)
+@@ -282,17 +291,38 @@ class TmuxShell:
+                 break
+             elapsed = time.monotonic() - start
+             if elapsed >= timeout:
++                if not await self.alive():
++                    shell_exited = True
++                    break
+                 timed_out = True
+-                code = await self.interrupt(cid)
++                try:
++                    code = await self.interrupt(cid)
++                except RuntimeError:
++                    if await self.alive():
++                        raise
++                    shell_exited = True
+                 break
+             # Event-driven wakeup: block on the command's tmux wait channel to
+             # return the instant it signals. poll() stays the source of truth, so a
+-            # lost signal costs one bounded slice, not a hang.
++            # lost signal costs one bounded slice, not a hang. When the wait ends
++            # without a signal, check that the session (and so the shell) still exists.
+             slice_s = max(0.1, min(2.0, timeout - elapsed))
+-            await self.backend.exec_shell(
+-                f"timeout {slice_s} tmux -S {shlex.quote(self._sock)} wait {shlex.quote(chan)} 2>/dev/null || true",
++            res = await self.backend.exec_shell(
++                f"timeout {slice_s} tmux -S {sock} wait {shlex.quote(chan)} 2>/dev/null"
++                f" || tmux -S {sock} has-session -t {shlex.quote(self.session_id)} 2>/dev/null"
++                " || echo __uni_agent_shell_gone__",
+                 timeout=slice_s + 10,
+             )
++            if "__uni_agent_shell_gone__" in (res.stdout or ""):
++                code = await self.poll(cid)
++                if code is None:
++                    shell_exited = True
++                break
++
++        if shell_exited:
++            timed_out = False
++            logger.warning("shell session %s exited during command %d; starting a new one", self.session_id, cid)
++            await self.start()
+ 
+         end = time.monotonic()
+         return CommandResult(
+@@ -304,6 +334,7 @@ class TmuxShell:
+             start_time=start,
+             end_time=end,
+             timed_out=timed_out,
++            shell_exited=shell_exited,
+         )
+ 
+     async def send_keys(self, keys: str | list[str]) -> None:
+@@ -394,6 +425,23 @@ def _format_timeout(timeout: float, stdout: str, stderr: str) -> str:
+     return "\n".join(parts)
+ 
+ 
++def _format_shell_exited(stdout: str, stderr: str) -> str:
++    """Observation for a command during which the shell itself exited."""
++    parts = [
++        "The shell exited while running this command (for example `exit`, or `set -e` "
++        "followed by a failing command). A new shell was started: the working directory, "
++        "environment variables and shell options were reset. Avoid `exit` and `set -e` "
++        "at the top level; run such scripts in a subshell, e.g. `bash -c '...'`."
++    ]
++    out = _clean(stdout or "").rstrip()
++    err = _clean(stderr or "").rstrip()
++    if out:
++        parts += ["[partial stdout]", out]
++    if err:
++        parts += ["[partial stderr]", err]
++    return "\n".join(parts)
++
++
+ class ShellArguments(BaseModel):
+     command: str = Field(description="The command to execute.")
+ 
+@@ -453,6 +501,11 @@ class ShellTool(Tool):
+         command_timeout = timeout if timeout is not None else self.config.command_timeout
+         shell = await self._ensure_shell()
+         result = await shell.run(command, timeout=command_timeout)
++        if result.shell_exited:
++            return ToolResult(
++                text=_format_shell_exited(result.stdout, result.stderr),
++                status="error",
++            )
+         if result.timed_out:
+             return ToolResult(
+                 text=_format_timeout(command_timeout, result.stdout, result.stderr),

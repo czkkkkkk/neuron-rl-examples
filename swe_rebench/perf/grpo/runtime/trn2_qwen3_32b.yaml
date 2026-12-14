@@ -1,0 +1,66 @@
+# @package _global_
+# Qwen3-32B on trn2.48xlarge: one actor node (TP8 x FSDP8) and one rollout node (8 x TP8 vllm-neuron replicas).
+# Thinking is off: uni-agent's RL gateway runs vLLM's tool parser on the raw response with no reasoning parser, so
+# <think> text would reach the hermes parser.
+swe_bench:
+  model: qwen3_32b
+  checkpoint: Qwen3-32B          # directory under the models mount
+  served_model_name: Qwen3-32B
+  actor_core_order: tp8_fsdp8   # VERL_NEURON_ACTOR_CORE_ORDER for the actor workers
+  rollout_nodes: 1
+  replicas_per_node: 8
+  kv_cap_fraction: 0.5
+  # Rollout-only mode: extra server flags and environment for the standalone vllm-neuron servers
+  server_args: [--tool-call-parser, hermes, --default-chat-template-kwargs, '{"enable_thinking": false}']
+  # Same runner as RL mode: the plugin selects V1 for dense models and V2 for hybrid ones.
+  server_env: {VLLM_USE_V2_MODEL_RUNNER: "0"}
+
+data:
+  apply_chat_template_kwargs:
+    enable_thinking: false
+
+actor_rollout_ref:
+  actor:
+    # TP8 x FSDP8 with the plugin's tp8_fsdp8 core order (swe_bench.actor_core_order). In rank order the stride-8
+    # FSDP groups span non-adjacent devices and the runtime finds no collective path.
+    torchtitan:
+      tensor_parallel_size: 8
+      context_parallel_size: 1
+      data_parallel_size: 8
+      data_parallel_shard_size: 8
+      # One frame: with rungs, data-parallel ranks pad to different rungs, compile different graphs at
+      # different times and stall in each other's collectives (600 s stall timeout).
+      seq_buckets: ""
+      fuse_qkv: false
+      # The 32K backward did not fit with TP4 (OOM at CP1 and CP2; CP4 failed to initialize). TP8 halves the per-core
+      # activations and logits; sequence parallelism shards the saved activations; the optimizer state is offloaded.
+      enable_sequence_parallel: true
+      optimizer_offload: true
+  ref:
+    torchtitan:
+      tensor_parallel_size: 8
+      context_parallel_size: 1
+      data_parallel_size: 8
+      data_parallel_shard_size: 8
+      seq_buckets: ""
+      fuse_qkv: false
+      enable_sequence_parallel: true
+  rollout:
+    nnodes: 1
+    n_gpus_per_node: 64
+    # Dense Qwen3 returns logits and samples on the host, so no candidate cap applies
+    top_k: -1
+    max_num_batched_tokens: 8192
+    max_num_seqs: 8
+    multi_turn:
+      format: hermes
+    engine_kwargs:
+      vllm:
+        additional_config:
+          neuron_config:
+            num_batched_tokens_buckets: [128, 512, 2048, 8192]
+            num_seqs_buckets: [1, 2, 4, 8]
+
+trainer:
+  nnodes: 1
+  n_gpus_per_node: 64
