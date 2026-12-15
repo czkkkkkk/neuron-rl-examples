@@ -4,6 +4,9 @@
 #   RAY_ADDRESS=<head ip>:<port> RUN_DIR=<shared run directory> MODEL_DIR=... DATA_DIR=... \
 #       bash /workspace/nkirl/perf/grpo/run_ray.sh [hydra overrides...]
 #
+# NKIRL_MAIN_MODULE (default verl.trainer.main_ppo) is the Hydra entry point that gets the config, for
+# example nkirl_bench.agent_rollout for the rollout benchmark (run_rollout.sh).
+#
 # Start one container per node and join them into one Ray cluster first, with your cluster's launcher,
 # then call this script in the head container. RUN_DIR must be on storage that every node can read.
 # It does what the plugin's scripts/accelerators/neuron/run_neuron.sh does, except that it joins the
@@ -97,6 +100,6 @@ PY
 )
 
 cd "$RUN_DIR"
-"$VERL_NEURON_PYTHON" -m verl.trainer.main_ppo --config-path "$NKIRL_CONFIG_PATH" --config-name "$NKIRL_CONFIG_NAME" \
+"$VERL_NEURON_PYTHON" -m "${NKIRL_MAIN_MODULE:-verl.trainer.main_ppo}" --config-path "$NKIRL_CONFIG_PATH" --config-name "$NKIRL_CONFIG_NAME" \
     trainer.default_local_dir="$RUN_DIR/checkpoints" "${overrides[@]}" \
-    "recipes=$recipe" "runtime=$runtime" "${extra[@]}" 2>&1 | tee "$RUN_DIR/train.log"
+    "recipes=$recipe" "runtime=$runtime" "${extra[@]}" 2>&1 | tee "$RUN_DIR/${NKIRL_LOG_NAME:-train.log}"
