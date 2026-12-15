@@ -12,7 +12,7 @@ Inputs, all optional and all under RUN_DIR (``run.sh`` writes them):
 * ``calls/*.jsonl`` (``profiler_trace/*.jsonl`` in older runs): one line per rollout generate call,
   profiler batch and profiler kernel request (``call_trace.py``).
 * ``telemetry/neuron_monitor_<host>.jsonl`` and ``telemetry/host_<host>.txt`` (``telemetry.py``).
-* ``outputs/*/*/.hydra/config.yaml`` and ``bench/model_config.json``: the run's layout and model.
+* ``.hydra/config.yaml`` (or ``outputs/*/*/.hydra/config.yaml``) and ``bench/model_config.json``: the run's layout and model.
 
 Writes ``<out>.json`` (every number) and ``<out>.md`` (the tables). Steps up to ``--skip-steps`` count
 as warm-up, and the steps in ``global_profiler.steps`` carry the profiler's overhead: they are reported,
@@ -174,9 +174,27 @@ def load_trace(run_dir: str) -> tuple[list[dict], list[dict], list[dict]]:
     return kernels, batches, gens
 
 
+RUN_LOGS = ("train.log", "rollout.log")
+_CONCURRENCY_CAP = re.compile(r"Effective concurrency will be capped at (\d+)")
+
+
+def max_running(run_dir: str, max_num_seqs: int | None) -> int | None:
+    """The sequences one replica runs at once: ``max_num_seqs``, or less when vLLM-Neuron caps the
+    concurrency by the KV cache. The replicas log that cap, and the driver log in RUN_DIR has it."""
+    caps = []
+    for name in RUN_LOGS:
+        path = os.path.join(run_dir, name)
+        if os.path.exists(path):
+            with open(path, errors="replace") as handle:
+                caps += [int(m) for line in handle for m in _CONCURRENCY_CAP.findall(line)]
+    values = [v for v in (max_num_seqs, *caps) if v]
+    return min(values) if values else None
+
+
 def load_run_config(run_dir: str) -> dict[str, Any]:
     """The layout fields of the run's Hydra config, and its forwarded environment."""
     paths = sorted(glob.glob(os.path.join(run_dir, "outputs", "*", "*", ".hydra", "config.yaml")))
+    paths += glob.glob(os.path.join(run_dir, ".hydra", "config.yaml"))
     if not paths:
         return {}
     try:
@@ -204,6 +222,7 @@ def load_run_config(run_dir: str) -> dict[str, Any]:
         "rollout_cores": (rollout.get("n_gpus_per_node") or 0) * (rollout.get("nnodes") or 0),
         "rollout_tp": rollout.get("tensor_model_parallel_size"),
         "rollout_max_num_seqs": rollout.get("max_num_seqs"),
+        "rollout_max_running": max_running(run_dir, rollout.get("max_num_seqs")),
         "prefix_caching": rollout.get("enable_prefix_caching"),
         "recompute": titan.get("activation_checkpoint", "full") == "full",
         "trainer_mode": mode,
@@ -463,11 +482,11 @@ def rollout_throughput(
     A call's time on a server runs from the load balancer's answer to the end of the call; it includes
     the prefill and any wait inside the server. A server is busy while at least one call is in flight.
     The decode-step count of a server is its output tokens divided by its mean number of running
-    sequences while busy: the calls in flight, at most ``max_num_seqs``, because one decode step makes
-    one token for each running sequence.
+    sequences while busy: the calls in flight, at most ``rollout_max_running`` (``max_num_seqs`` or the
+    replicas' logged KV-cache cap), because one decode step makes one token for each running sequence.
     """
     tp = cfg.get("rollout_tp") or 0
-    cap = cfg.get("rollout_max_num_seqs")
+    cap = cfg.get("rollout_max_running") or cfg.get("rollout_max_num_seqs")
     peak_flops, peak_bytes = chip.per_core(tp) if tp else (None, None)
     out = []
     for w in windows:

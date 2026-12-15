@@ -58,7 +58,7 @@ The report has these sections. The steady-state means leave out the warm-up step
 | OTPS (total) | Generated tokens of the step's rollout window divided by its wall time. Prompt and tool tokens do not count. |
 | OTPS per replica (busy) | Generated tokens of one replica divided by the time that replica has at least one call in flight |
 | OTPS per request | Generated tokens of one call divided by its time on the server |
-| Running sequences | Mean number of calls in flight on one replica while it is busy, at most `max_num_seqs`. Calls above `max_num_seqs` wait in the server. |
+| Running sequences | Mean number of calls in flight on one replica while it is busy, at most `max_num_seqs`. When vLLM-Neuron caps the concurrency by the KV cache, the limit is that cap, which the replicas log ("Effective concurrency will be capped at N") and the analyzer reads from `train.log` or `rollout.log`. Calls above the limit wait in the server. |
 | Rollout MFU (estimate) | (Prefill FLOPs + decode FLOPs) / (busy time × peak FLOP/s of the replica's cores) |
 | Rollout MBU (estimate) | Decode bytes / (busy time × peak HBM bandwidth of the replica's cores). Each decode step reads every weight once, the KV cache of each running sequence, and the linear-attention state of each running sequence (read and written). Decode steps = output tokens / running sequences. |
 | Actor tokens per second | The real sequence lengths of the step, without padding, divided by the phase time |
@@ -146,9 +146,36 @@ The time with no graph running is host time: graph launch, synchronization and o
 
 `neuron-explorer` needs the NEFFs of the profiled graphs. The runtime copies them into the session from `TORCH_NEURONX_NEFF_CACHE_DIR`. If the cache is somewhere else, set `NEURON_PROFILE_NEFF_CACHE_DIR`. vLLM-Neuron keeps the NEFFs in one `neffs/` directory for all sessions. `neuron-explorer view -d` reads every session under its directory, so the tool gives it `.views/<session>/`: links to one session and to `neffs/`.
 
+## Rollout benchmark
+
+`run_rollout.sh` runs the RL rollout alone, without the trainer. It uses the recipe's prompts (`data.train_files` under `DATA_DIR`), verl's agent loop, the `profile_kernel` tool and the reward. It starts only the standalone rollout replicas of `actor_rollout_ref.rollout`, so it needs only the rollout nodes, and the replicas serve the weights in `MODEL_DIR`. Call it where you would call `run_ray.sh`, with the same environment, options and overrides, and set `actor_rollout_ref.rollout.nnodes` to the nodes of the Ray cluster:
+
+```bash
+RAY_ADDRESS=<head ip>:<port> RUN_DIR=<shared run directory> MODEL_DIR=... DATA_DIR=... PROFILER_REMOTE_URL=... \
+    NKIRL_BENCH_PROMPTS=8 bash /workspace/nkirl/perf/grpo/run_rollout.sh --model Qwen3.8-27B \
+    actor_rollout_ref.rollout.nnodes=1 [hydra overrides...]
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `NKIRL_BENCH_PROMPTS` | `data.train_batch_size` | Prompts to send, from the start of `data.train_files` in the dataloader's order. Each prompt is one group of `rollout.n` trajectories, as in training. |
+| `NKIRL_BENCH_INFLIGHT` | all prompts | Prompt groups that run at the same time. A new group starts when one ends. With all groups at once, the run is one gen phase of the sync trainer. With fewer, it is closer to the separate_async trainer, which sends prompts while other trajectories run. |
+| `NKIRL_BENCH_REWARD` | `1` | `0` skips the reward. The reward sends profiler requests too. |
+
+It writes these files in `RUN_DIR`:
+
+| Path | Contents |
+| --- | --- |
+| `rollout.md` | Wall time, output tokens per second (OTPS), trajectories per hour, the straggler tail, the mean score, per-trajectory distributions, and the replicas' busy share, running sequences and estimated MFU and MBU |
+| `rollout.json` | Every number, and one row per trajectory: prompt, response and generated tokens, turns, generate, tool and reward time, preemptions, score and the reward's extra fields |
+| `rollout.log` | The driver log |
+| `calls/`, `telemetry/` | The call trace and the telemetry, as for `run_profiled.sh` |
+
+OTPS here counts the generated tokens of all trajectories, divided by the wall time from the first prompt to the end of the last trajectory. Tool output tokens do not count.
+
 ## Rollout engine benchmark
 
-The full run measures the real RL workload: real prompt and output lengths, multi-turn tool calls, and the rollout's real concurrency. Use it for RL performance numbers.
+The full run and `run_rollout.sh` measure the real RL workload: real prompt and output lengths, multi-turn tool calls, and the rollout's real concurrency. Use them for RL performance numbers.
 
 `rollout_bench.py` measures one rollout replica alone, with a synthetic workload: random prompts at fixed lengths and batch sizes, with no tool calls. Use it to isolate the rollout engine, for example to see how prefill and decode scale with the input length and the batch size, or to compare engine changes. Its numbers are not the RL rollout performance. It builds the replica from the recipe's own Hydra config, so it uses the same layout and engine settings as the RL run. Pass the same overrides as the run. Run it in the container on an idle node, with `PYTHONPATH=/workspace/nkirl/perf/grpo`.
 

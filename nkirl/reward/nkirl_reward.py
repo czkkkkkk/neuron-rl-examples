@@ -190,10 +190,17 @@ def compute_score(
         # NKIRL_DROP_INFRA_FAILURES the sample contributes nothing rather than teaching a wrong
         # lesson, and the infra-abort breaker sees it.
         logger.exception("[nkirl_reward] compute_score_batch raised")
-        return {"score": 0.0, "acc": False, "is_infra_failure": True, "reason_code": -1}
+        return _output({"score": 0.0, "is_infra_failure": True, "reason": "reward_exception"}, extra_info)
 
     result = results[0] if results else {}
     _dump_response(data_source, solution_str, extra_info, result)
+    return _output(result, extra_info)
+
+
+def _output(result: dict[str, Any], extra_info: dict[str, Any]) -> dict[str, Any]:
+    """The same keys for every rollout, with None for a value the reward did not measure. verl's batch
+    postprocess builds one array per key from all rollouts of a call, so a key that only some rollouts
+    have raises KeyError there."""
     score = float(result.get("score", 0.0) or 0.0)
 
     out: dict[str, Any] = {
@@ -204,17 +211,19 @@ def compute_score(
         "acc": bool(result.get("is_correct")) and result.get("reason") != "JUDGE_REJECTED",
     }
     for field in _SCALAR_FIELDS:
-        if field in result:
-            value = result[field]
-            if isinstance(value, bool):
-                out[field] = value
-            elif isinstance(value, (int, float)):
-                out[field] = float(value)
+        value = result.get(field)
+        if isinstance(value, bool):
+            out[field] = value
+        elif isinstance(value, (int, float)):
+            out[field] = float(value)
+        else:
+            out[field] = None
     # `reason` is the most useful per-sample diagnostic but is a string, so it is surfaced as a
     # string (verl keeps non-tensor batch keys) while the aggregate-friendly view is the booleans
     # above.
-    if result.get("reason") is not None:
-        out["reason"] = str(result["reason"])
-    if result.get("num_turns") is None and extra_info.get("num_turns") is not None:
-        out["num_turns"] = float(extra_info["num_turns"])
+    out["reason"] = str(result["reason"]) if result.get("reason") is not None else None
+    turns = result.get("num_turns")
+    if turns is None:
+        turns = extra_info.get("num_turns")
+    out["num_turns"] = float(turns) if turns is not None else None
     return out
